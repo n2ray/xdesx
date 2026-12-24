@@ -6,7 +6,7 @@
 
 [官网](https://xdesx.app/) · [下载手机端](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk) · [下载接收端](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) · [使用手册](MANUAL.zh-CN.md) · [发布说明](https://github.com/n2ray/xdesx/releases/latest) · [English](README.md)
 
-![xdesx 手机内屏桌面，左侧是 Android 计算器，右侧是 Ubuntu 终端](docs/img/xdesx-desktop.png)
+![Android 模拟器中的 xdesx 1.2.0 横屏桌面，左侧是 Android 文件，右侧是 Ubuntu 终端](docs/img/xdesx-desktop.zh-CN.png)
 
 ## 能做什么
 
@@ -17,16 +17,19 @@
 | Mac | 局域网中的 Mac | 仅支持具备「高性能」屏幕共享功能的 Mac（Apple 芯片，macOS 14 或更高版本），通过局域网传输画面、声音和键鼠操作 |
 
 - **显示**　内屏、有线外屏、兼容的无线接收端，或 iPad 和电脑上的浏览器。每块屏幕分别记住分辨率、缩放和帧率上限。
-- **输入**　可接键盘鼠标，也可用手机当触摸板和键盘。在手机上允许后，显示桌面的浏览器也能操作它。Android 和 Linux 之间可复制粘贴文本。
+- **桌面**　从 X 菜单添加 Android 原生小组件。手机横屏、竖屏和各台外接显示器分别保存布局。
+- **输入**　直接触摸桌面、用手机当触摸板，或接上键盘鼠标。点键盘图标即可在当前应用中输入。授权后也可从浏览器操作桌面。Android 和 Linux 之间可复制粘贴文本。
 - **音视频**　Linux 应用可使用手机的麦克风和摄像头。Chrome、Firefox 等可通过 VA-API 调用硬件解码器。
 
 ## 快速开始
 
 **需要 Android 11 或更高版本的 ARM64 手机。** 无需 Root。有线外屏要求手机支持视频输出。
 
-1. 安装 APK，按提示用无线调试配对或通过 Shizuku 激活。这项授权用于控制其他应用，手机重启后需重新激活。
+1. 在手机上安装 **xdesx.apk**，按提示用无线调试配对或通过已启动的 Shizuku 授权。重启手机后若输入失效，到「更多 → 连接与授权」检查服务状态。
 2. 接上显示器，或点手机上的「更多 → 在手机上使用桌面」。
-3. 需要 Linux 软件时，在桌面左上角的 X 菜单中选择「全局设置 → Ubuntu / Linux → 安装 Ubuntu 核心」。
+3. 需要 Linux 软件时，点桌面左上角的 **X**，再点菜单底部的齿轮，选择「Ubuntu / Linux → 安装 Ubuntu 核心」。
+
+**升级到 [1.2.0](https://github.com/n2ray/xdesx/releases/tag/v1.2.0)**　先保存工作，再直接覆盖安装。当前桌面会话将结束，应用数据和 Ubuntu 环境会保留。桌面未自动恢复时，重新打开 xdesx 即可。使用 Android 接收端的用户请单独更新接收端。
 
 **HyperOS**　按提示开启「USB 调试（安全设置）」。建议把 xdesx 加入「游戏加速」，减少系统限频导致的视频卡顿。
 
@@ -36,7 +39,7 @@
 - **只安装可信软件。** Ubuntu 程序共享同一 Android UID、X11 显示和剪贴板。Chromium 和 Firefox 的部分沙箱保护已关闭。[安全与隐私](docs/security.md)
 - **无线接收器和浏览器显示都不加密。** 浏览器显示也没有配对码。请在自己的网络里使用，用完关掉。
 - **兼容性因设备而异。** GPU 加速重点支持骁龙 Adreno。硬解取决于设备、编码格式和应用。高通原厂驱动首次播放视频偶尔掉帧，持续高负载 WebGL 会增加发热。
-- 部分 Qt 应用需要另装 fcitx5 才能输入中文。Steam 和游戏兼容性不在 1.0 验收范围内。
+- 部分 Qt 应用需要另装 fcitx5 才能输入中文。Steam 和游戏的兼容性因设备和游戏而异。
 
 ## 工作原理
 
@@ -48,6 +51,7 @@ flowchart TD
     X --> P["手机内屏"]
     X --> D["有线外屏"]
     X --> R["无线接收端"]
+    X --> B["网页浏览器"]
 ```
 
 | 组件 | 实现 |
@@ -60,7 +64,7 @@ flowchart TD
 <details>
 <summary>如何为单个程序选择 Turnip</summary>
 
-在「全局设置 → Ubuntu / Linux」通过渲染测试后，可切换到高通原厂驱动。先保存工作，再重启 Ubuntu。
+在「全局设置 → Ubuntu / Linux → 图形驱动」通过渲染测试后，可切换到高通原厂驱动。先保存工作，再重启 Ubuntu。
 
 在原厂会话里，完全退出 Firefox 后，在桌面终端运行以下命令即可单独用 Turnip 启动它。其他程序仍使用原厂驱动。
 

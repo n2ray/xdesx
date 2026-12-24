@@ -6,7 +6,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 [Website](https://xdesx.app/en/) · [Download for Android](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk) · [Download receiver](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) · [User manual](MANUAL.md) · [Release notes](https://github.com/n2ray/xdesx/releases/latest) · [简体中文](README.zh-CN.md)
 
-![Android Calculator beside an Ubuntu terminal on the xdesx phone desktop](docs/img/xdesx-desktop.png)
+![xdesx 1.2.0 in landscape on an Android emulator with Android Files and an Ubuntu terminal side by side](docs/img/xdesx-desktop.png)
 
 ## What it can do
 
@@ -17,16 +17,19 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 | Mac | On your Mac | Requires High Performance Screen Sharing (Apple silicon, macOS 14 or later). Control the Mac over the local network with sound, keyboard and mouse input |
 
 - **Display** The built-in screen, a wired external display, a compatible wireless receiver, or a browser on an iPad or computer. Each screen remembers its own resolution, scaling, and frame rate cap.
-- **Input** Connect a keyboard and mouse, or use the phone as a touchpad and keyboard. A browser showing the desktop can also work it, once you allow that on the phone. Text can be copied and pasted between Android and Linux.
+- **Desktop** Add Android widgets from the X menu. Each external display and each phone orientation keeps its own layout.
+- **Input** Touch the desktop directly, use the phone as a touchpad, or connect a mouse and keyboard. Tap the keyboard icon to type in the active app. An authorized browser can also control the desktop. Copy and paste text between Android and Linux.
 - **Audio and video** Linux apps can use the phone's microphone and camera. Chrome, Firefox, and others can use the hardware decoder through VA-API.
 
 ## Quick start
 
 **Requires an ARM64 phone running Android 11 or later.** No root required. Your phone needs video output for a wired monitor.
 
-1. Install the APK. Pair via wireless debugging or use Shizuku to let xdesx send input to other apps. Reactivate after restarting the phone.
+1. Install **xdesx.apk** on your phone. Pair via wireless debugging or authorize a running Shizuku instance. After a reboot, check **More → Connection & Permissions** if input stops working.
 2. Connect a monitor or tap **More → Use desktop on phone**.
-3. For Linux apps, install Ubuntu under **Settings → Ubuntu / Linux**.
+3. For Linux apps, open **X** at the top left of the desktop. Click the gear at the bottom of the menu, then **Ubuntu / Linux → Install Ubuntu**.
+
+**Upgrading to [1.2.0](https://github.com/n2ray/xdesx/releases/tag/v1.2.0)?** Save your work and install over the existing app. The current session ends, but your data and Ubuntu installation stay. Reopen xdesx if the desktop does not restart. Update the Android receiver separately if you use it.
 
 **HyperOS** Enable **USB debugging (Security settings)** when prompted. Adding xdesx to Game Turbo can reduce video stutter caused by CPU throttling.
 
@@ -36,7 +39,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 - **Install only trusted software.** Ubuntu programs share the same Android UID, X11 display, and clipboard. Some sandbox protections in Chromium and Firefox are disabled. [Security and privacy](docs/security.md)
 - **The wireless receiver and the browser display are not encrypted.** The browser display has no pairing code either. Use them on your own network and turn them off when you are done.
 - **Hardware support varies.** GPU acceleration targets Snapdragon devices with Adreno graphics. Decoding depends on the device, codec and app. Video may drop frames at startup on the Qualcomm driver. Heavy WebGL workloads can heat up the phone.
-- Some Qt apps need fcitx5 for Chinese input. Steam and games are outside the 1.0 test scope.
+- Some Qt apps need fcitx5 for Chinese input. Compatibility with Steam and individual games varies.
 
 ## How it works
 
@@ -48,6 +51,7 @@ flowchart TD
     X --> P["Phone screen"]
     X --> D["Wired display"]
     X --> R["Wireless receiver"]
+    X --> B["Web browser"]
 ```
 
 | Component | Implementation |
@@ -60,7 +64,7 @@ flowchart TD
 <details>
 <summary>How to choose Turnip for a single program</summary>
 
-After passing the render test under "Settings → Ubuntu / Linux", you can switch to the Qualcomm vendor driver. Save your work first, then restart Ubuntu.
+After passing the render test under **Settings → Ubuntu / Linux → Graphics**, you can switch to the Qualcomm vendor driver. Save your work first, then restart Ubuntu.
 
 In a vendor-driver session, fully quit Firefox, then run the following command in the desktop terminal to launch it with Turnip alone. Other programs continue to use the vendor driver.
 

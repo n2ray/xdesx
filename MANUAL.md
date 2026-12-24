@@ -4,11 +4,13 @@
 
 **Start with just the phone.** Open two Android apps side by side. Install the built-in Ubuntu environment when you need Linux software. If you have a compatible Mac, bring its desktop into another window. You can try all three on the phone before deciding whether to connect a bigger screen.
 
-![An Android calculator and an Ubuntu terminal on the phone desktop](docs/img/xdesx-desktop.png)
+The screenshots in this guide show xdesx 1.2.0 running on an Android emulator. Available apps and widgets depend on your device.
+
+![xdesx 1.2.0 in landscape on an Android emulator with Android Files and an Ubuntu terminal side by side](docs/img/xdesx-desktop.png)
 
 ## 1. Install and activate
 
-Use an ARM64 phone running Android 11 or later. Install **xdesx.apk** on it. No root is required. The optional **xdesx-receiver.apk** goes on the device receiving a wireless stream.
+Use an ARM64 phone running Android 11 or later. Install **xdesx.apk** on it. No root is required. Install **xdesx-receiver.apk** only on a second Android device that will receive the desktop. A browser or Mac needs no receiver APK.
 
 To send keyboard and pointer input to other Android apps, xdesx needs an input service. Choose one method.
 
@@ -19,9 +21,17 @@ On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebo
 
 If xdesx cannot find a wireless debugging connection port, it keeps your pairing. Switch to another Wi-Fi network and tap **Retry wireless activation**. If Shizuku is running, tap **Use Shizuku instead** to grant access. When Shizuku is already authorized and running, xdesx can use it directly.
 
-**Updates.** When you open xdesx, it looks for a new public release at most once a day and tells you about each one once. You can also open **More → Check for updates** at any time to read what is new or tap **Download and install**, then confirm in Android's own dialog. The first time, Android asks you to allow xdesx to install apps. An update ends the desktop, so save your work first. Your Ubuntu environment stays. The input service moves to the new version by itself, without Wi-Fi or another activation. To stop the automatic check, turn off **Check once a day** on the same page. The wireless receiver is updated separately.
+**Upgrading to 1.2.0.** Save your work first. Install over the existing app to keep your data and Ubuntu environment. The current desktop session ends. If it does not restart, reopen xdesx from the phone’s home screen. The input service normally switches to the new version without pairing again. Update the Android receiver separately to sync scrolling preferences.
+
+**Updates.** Open **More → Check for updates → Download and install** when an update is available. Confirm the Android prompt. The first time, allow xdesx to install apps. By default, xdesx checks at most once a day when opened and notifies you once per release. Turn off **Check once a day** on the same page to check manually.
 
 ## 2. Choose a screen
+
+On the phone, tap **…** for **More**. Choose **Use desktop on phone** to see the desktop above the touchpad in portrait. Tap **Fn** to show the function keys.
+
+| More | Phone desktop with Fn | Edit function keys |
+| --- | --- | --- |
+| ![More menu with Use desktop on phone](docs/img/xdesx-more.png) | ![Portrait desktop with the Fn row above the touchpad](docs/img/xdesx-phone.png) | ![Function key profile and available keys](docs/img/xdesx-keys.png) |
 
 | Where you want the desktop | What to do |
 | --- | --- |
@@ -30,7 +40,11 @@ If xdesx cannot find a wireless debugging connection port, it keeps your pairing
 | Wireless display | Install the [Android receiver](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) on the other device. Follow the pairing steps below. |
 | A browser, such as on an iPad | Open **More → Wireless display** and turn on **Allow a browser to connect**. Then follow the [browser steps](#show-and-use-the-desktop-in-a-browser) below. |
 
-Wired and wireless displays show the **same external desktop**. A wired display comes first: plug one in and the desktop moves there, the wireless display ends, and it does not reconnect by itself when you unplug. Use a receiver or a browser, one at a time. After either ends you can continue on the phone. **More → End Session** closes all desktop windows, so save your work before using it.
+On Android 17 and later, allow **Local network** when prompted for wireless display, discovery, Mac Screen Sharing or Ubuntu SSH over the LAN. You can still use the local desktop if you decline.
+
+A wired monitor takes priority. Connecting one ends wireless display and moves the desktop to the monitor. Unplugging it does not restart wireless display. Use either a receiver or a browser at a time. When you disconnect, you can continue on the phone. **More → End Session** closes all desktop windows, so save your work first.
+
+**Android Auto.** While safely parked, open xdesx in Android Auto. It requests full screen when opened or resumed. If the navigation bar stays visible, xdesx adjusts the desktop and touch area to the space reported by the car.
 
 ### Pair a wireless display
 
@@ -54,32 +68,44 @@ On an iPad, Safari works best. For real full screen in Chrome, add the page to t
 
 ## 3. Open and manage windows
 
-Open the **X** menu. Choose **Android** and launch Calculator, then open a second app. Drag a title bar to move a window. Select its button in the top panel to switch back. Right-click a launcher entry to add it to **Favorites**. Right-click a task in the panel for window actions.
+Open **X** at the top left and choose **Android → Files** or another installed app. Drag its title bar to move it. Click its icon in the top panel to switch back. Right-click a launcher entry to add it to **Favorites**, or a panel icon for window actions.
 
-Tap **Exit Fullscreen** on the phone toolbar or press Super+F11 on a physical keyboard connected to the phone to return to a window and keep the app running. To close a native fullscreen app, use **More → Quit App** on the phone. Use **More → Toolbar help** for the controls available in the current mode.
+![Launcher with Android, Linux and Other devices tabs and the widgets and settings buttons at the bottom](docs/img/xdesx-launcher.png)
+
+Use the gear **at the bottom of the X menu** for xdesx settings. The Settings app in the Android grid opens Android’s own settings.
+
+To exit fullscreen without closing the app, tap **Exit Fullscreen** on the phone toolbar or press **Super+F11** on a keyboard connected to the phone. To close a native fullscreen app, use **More → Quit App**. See **More → Controls guide** for actions available in the current mode.
 
 | Phone touchpad | Action |
 | --- | --- |
+| Slide or tap with one finger | Move the pointer or left-click |
+| Swipe or tap with two fingers | Scroll or right-click |
 | Move three fingers together | Drag a window or selection |
 | Swipe left or right with four fingers | Switch apps |
 | Swipe up with four fingers | Preview local windows, or open Mission Control on the Mac |
 | Swipe down with four fingers | Show the local desktop, or the current Mac app's windows |
 
-With the phone in landscape, the trackpad button on the toolbar switches between a trackpad and touching the desktop directly.
+**Direct touch.** In landscape, tap the trackpad icon to switch between the touchpad and direct touch. A dot marks your finger while you touch the desktop. Move the mouse or use the touchpad to bring back the pointer. Drag a window edge or corner to resize it.
 
-Use **Keyboard** for the phone input method. Customize the function key strip under **More**, where you can also keep several named sets of keys and tap a tab to switch. If audio is playing on the wrong device, check **More → Audio output**.
+**Scrolling.** In **Settings → Mouse & Trackpad**, turn **Natural scrolling** off to swipe down with two fingers and see content farther down the page. Turn it on to move content with your fingers. This also applies to Mac sharing and syncs to the Android receiver. The mouse wheel keeps its direction. Mouse and trackpad speeds are adjustable separately.
+
+**Typing.** Tap a text field first. If the keyboard stays hidden, tap **Keyboard** on the phone toolbar. Tap it again to hide it. You can also type with a Bluetooth or USB keyboard.
+
+**Function keys.** Swipe the Fn row horizontally for more keys. In landscape, move the floating row by dragging its left handle. Under **More → Edit function keys**, tap to add or remove a key, or hold and drag to reorder keys or move them between groups. Use **+** to create a profile and the tabs to switch profiles.
 
 ### Widgets and wallpaper
 
-1. Right-click a blank part of the desktop and choose **Add widget**. Browse by app or search by name, then select a preview. Complete any Android authorization or setup prompts on your phone. The available widgets come from apps installed on the phone.
+1. Click the widgets icon next to the gear at the bottom of **X**, or right-click a blank area of the desktop and choose **Add widget**. Search or choose an app, then click **Add to desktop** on a preview. Complete any Android authorization or setup prompts on your phone.
 2. Drag a widget to a free grid position. Widgets snap into place without overlapping. Use the mouse wheel or scroll with two fingers on the touchpad in lists such as calendars and mail. Open **Desktop widgets** to resize supported widgets, lock their positions or remove them. If a widget will not move, turn off **Lock widget position**.
 3. Portrait and landscape on the phone have separate layouts. External displays keep their own layouts by display identity. Reconnect the original display to change or remove its widgets. Check the visible widgets before sharing a desktop. Other people may see messages or appointments.
 
-In **Settings → Wallpaper**, set Refraction to follow the system, select its light or dark version, or choose a picture or solid color. The touchpad now uses one acceleration curve automatically.
+![Desktop widgets grouped by app with a preview, Add to desktop and the position lock](docs/img/xdesx-widgets.png)
+
+Under **Settings → Wallpaper**, let Refraction follow the system, select its light or dark version, or choose your own picture or a solid color.
 
 ## 4. Run Ubuntu software on the phone
 
-1. In the desktop's X menu, open **Settings → Ubuntu / Linux → Install Ubuntu**. Use Wi-Fi and leave space for the download, unpacked system and apps.
+1. Open **X → Settings** using the gear at the bottom. Choose **Ubuntu / Linux → Install Ubuntu**. Use Wi-Fi and leave space for the download, unpacked system and apps.
 2. Open **X → Linux** and launch a terminal. To install a file manager, run these commands inside Ubuntu.
 
    ```sh
@@ -87,10 +113,12 @@ In **Settings → Wallpaper**, set Refraction to follow the system, select its l
    sudo apt install thunar
    ```
 
-3. Open Thunar from the Linux menu. If a newly installed application is missing, use **Refresh Linux Applications** in the Linux settings. You can also run `thunar` in the terminal.
+3. Open Thunar from the Linux menu. If it is missing, choose **Ubuntu / Linux → System → Refresh Linux Applications** or run `thunar` in the terminal.
 4. Copy text from an Android app and paste it into a Linux text editor. Some Qt applications need an additional input method such as fcitx5 for Chinese text.
 
-**Graphics.** Start with the default driver. On compatible hardware, the Qualcomm driver becomes available after a successful test in Linux settings. Save your work before restarting Ubuntu to apply a driver change. A restart closes Linux apps but keeps Android and Mac windows open.
+![Installed Ubuntu environment with System, Files & storage, Graphics, Language & Time Zone and SSH tabs](docs/img/xdesx-ubuntu.png)
+
+**Graphics.** Start with the default driver. On compatible hardware, run the render test under **Ubuntu / Linux → Graphics** before switching to the Qualcomm driver. Save your work and restart Ubuntu to apply the change. This closes Linux apps but keeps Android and Mac windows open.
 
 ### Files, backups and remote access
 
@@ -100,7 +128,7 @@ In **Settings → Wallpaper**, set Refraction to follow the system, select its l
 | `/mnt/xdesx` | Exchange files with Android. Save a file here in Ubuntu, then select **xdesx** in Android's system file picker. Copy important files outside the app before uninstalling. |
 | `/mnt/phone` | Optional access to public phone storage. After granting access, restart Ubuntu and any running SSH service. Linux apps and SSH sessions can now change or delete these files. |
 
-For **Remote Login (SSH)**, add your other device's OpenSSH **public** key under Linux settings, then enable SSH. By default, only the phone can connect. For another device on a trusted network, enable **Allow connections over LAN or VPN** and use the command shown for the phone’s network address. Keep the private key on the other device. Disable SSH when you are done.
+Under **Ubuntu / Linux → SSH**, add your other device’s OpenSSH **public** key, then enable remote login. By default, only the phone can connect. For another device on a trusted network, enable **Allow connections over LAN or VPN** and use the command shown for the phone’s network address. Keep the private key on the other device. Disable SSH when you are done.
 
 **Before resetting or removing Ubuntu, back up your home directory outside xdesx and open the copy to verify it.** Both actions erase the Ubuntu system and home directory. Clearing the cached installer only removes the download. For an ordinary app upgrade, save your work and install the new APK over the old one. Leave Ubuntu installed.
 
@@ -111,8 +139,10 @@ Install only software you trust. Linux programs share a user account, display an
 **xdesx requires [High Performance Screen Sharing](https://support.apple.com/guide/remote-desktop/apdf8e09f5a9/mac).** The Mac needs Apple silicon and macOS Sonoma 14 or later. Standard screen sharing alone is insufficient. Apps run on the Mac. The phone displays the session and sends input over your local network. No receiver APK or Mac companion app is needed for this direction.
 
 1. On the Mac, open **System Settings → General → Sharing**. Turn on **Screen Sharing**, open its details and allow your Mac account.
-2. In xdesx, open **X → Mac → Screen Sharing**. Choose **Add a Mac**, enter a device name, the Mac's network address and account, and save.
-3. Double-click the saved Mac or select it and press Enter. Sign in when prompted. Use a low-latency connection. If another High Performance session is active, end that session first.
+2. Open **X → Other devices → Mac Screen Sharing**. Choose **Add a Mac**, enter a device name, the Mac’s network address and account, and save.
+3. Click **Connect** beside the saved Mac and sign in when prompted. Use a low-latency network. If another High Performance session is active, end it first.
+
+![Mac Screen Sharing setup instructions and Add a Mac button before connecting](docs/img/xdesx-mac.png)
 
 ## 6. Troubleshooting
 
@@ -121,9 +151,11 @@ Install only software you trust. Linux programs share a user account, display an
 | The phone shows a touchpad and no desktop | With no monitor attached, select **More → Use desktop on phone**. |
 | Android apps open but ignore input | Check **Connection & Permissions**, especially after a reboot. If using Shizuku, check that it is running. |
 | A monitor stays blank | Test the phone desktop first. Verify video output, the cable and the monitor input. |
-| The picture on a monitor has the wrong size | Open **More → Screen** and tap **External display has the wrong size**. |
-| A window is larger than the desktop and its buttons are off screen | Hold **Alt** and drag anywhere in the window to bring the hidden part in. With the phone upright you can also switch to landscape for a wider desktop. |
-| Windows or menus on the desktop look wrong | In **More → Screen**, tap **Windows or menus look wrong**. Your apps stay open, and the next desktop start uses the default again. |
+| The on-screen keyboard stays hidden | Tap the text field, then tap **Keyboard** on the phone toolbar. |
+| Sound comes from the wrong device | Check **More → Audio output** on the phone. |
+| The picture on a monitor has the wrong size | Open **More → Display & recovery** and tap **External display has the wrong size**. |
+| A window is larger than the desktop and its buttons are off screen | Try **Alt + left-drag** to move the window. If the title bar is off screen, use **Settings → Desktop & Windows → Bring Windows Back on Screen**. For a wider desktop, rotate to landscape. |
+| Windows or menus on the desktop look wrong | In **More → Display & recovery**, tap **Windows or menus look wrong**. Your apps stay open. The next desktop start uses the default again. |
 | A browser cannot open the address | Check the switch in **More → Wireless display** and that both devices are on the same network or Tailscale. A router's guest network may keep devices apart. |
 | The receiver is missing | Keep the receiver open. Check that the network allows devices to reach one another and try **Enter address**. |
 | Mac login fails | Check the Mac model, macOS version, allowed account and existing High Performance sessions. |
