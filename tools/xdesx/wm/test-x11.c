@@ -779,6 +779,45 @@ static void beyond_the_desktop(Window user, int width, int height) {
     puts("PASS windows with a minimum size beyond the desktop keep it, show their buttons and can be moved");
 }
 
+/* Wine supplies a position and gravity but no minimum for the launcher's
+ * frameless main window. The content does not shrink with its X window. */
+static void launcher_width(Window user, int width) {
+    Window w=create("Battle.net");
+    XSetClassHint(d,w,&(XClassHint){.res_name="battle.net.exe",.res_class="battle.net.exe"});
+    XSizeHints hints={.flags=PPosition|PWinGravity,.win_gravity=StaticGravity};
+    XSetWMNormalHints(d,w,&hints);
+    unsigned long motif[]={3,0x3e,0,0,0};
+    XChangeProperty(d,w,atom("_MOTIF_WM_HINTS"),atom("_MOTIF_WM_HINTS"),32,PropModeReplace,
+                    (unsigned char *)motif,5);
+    int wide=width+280;
+    XMoveResizeWindow(d,w,0,74,wide,300);
+    XMapWindow(d,w);
+    AWAIT(focused(w));
+    settle(w);
+    CHECK(geometry(w,0,74,wide,300));
+    modifier(XK_Alt_L,True);
+    press_at(w,600,200,Button1);
+    release_at(w,320,200);
+    modifier(XK_Alt_L,False);
+    AWAIT(geometry(w,-280,74,wide,300));
+    XResizeWindow(d,w,wide,300);
+    settle(w);
+    CHECK(geometry(w,-280,74,wide,300));
+    XResizeWindow(d,w,500,300);
+    AWAIT(geometry(w,-280,74,500,300));
+    XResizeWindow(d,w,wide,300);
+    AWAIT(geometry(w,0,74,wide,300));
+    hints.flags|=PMinSize;
+    hints.min_width=500;
+    hints.min_height=300;
+    XSetWMNormalHints(d,w,&hints);
+    XResizeWindow(d,w,wide+1,300);
+    AWAIT(geometry(w,0,74,width,300));
+    XDestroyWindow(d,w);
+    AWAIT(focused(user));
+    puts("PASS Battle.net keeps its requested width without a minimum and Alt-drag reveals the far edge");
+}
+
 static void alt_and_menus(Window user, int width) {
     Window w=create("mouse");
     XSetClassHint(d,w,&(XClassHint){.res_name="mouse",.res_class="Mouse"});
@@ -1101,6 +1140,7 @@ int main(int argc, char **argv) {
     quiet_and_silent(second);
     slow_start(second);
     beyond_the_desktop(second,width,height);
+    launcher_width(second,width);
     alt_and_menus(second,width);
     XDestroyWindow(d, panel);
     AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&

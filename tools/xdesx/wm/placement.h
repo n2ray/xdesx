@@ -77,7 +77,8 @@ static void fit_client(Client *c, bool center) {
     if (r->w>work.w || r->h>work.h || parent) {
         XSizeHints hints=size_hints(c->key.xid);
         if (r->w>work.w || r->h>work.h) {
-            if (r->w>work.w) r->w=work.w;
+            if (r->w>work.w && (!c->keep_requested_width || (hints.flags & PMinSize)))
+                r->w=work.w;
             if (r->h>work.h) r->h=work.h;
             bool vertical=(hints.flags & PAspect) &&
                 (int64_t)r->w*hints.max_aspect.y>(int64_t)r->h*hints.max_aspect.x;

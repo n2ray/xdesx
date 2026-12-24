@@ -63,6 +63,10 @@ static void read_frame(Client *c, bool restore) {
     c->settings=hint.res_class && !strcmp(hint.res_class,"XdesxSettings");
     c->mac=hint.res_class && !strncmp(hint.res_class,"xdesx.mac",9);
     c->title=title_enabled(c,hint.res_class) ? (32*panel_scale+50)/100 : 0;
+    /* Wine omits the Battle.net main window's minimum. Its Qt content keeps
+     * the requested width even if the outer X window is made narrower. */
+    c->keep_requested_width=!c->title && !c->dialog && hint.res_class &&
+        !strcmp(hint.res_class,"battle.net.exe");
 #ifdef __ANDROID__
     /* Reuse the panel's per-class, per-output saved outer rectangle. */
     if (restore && c->role==APP && !c->parent.xid && !c->dialog && !c->skip_switch &&

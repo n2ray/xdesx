@@ -28,6 +28,7 @@ typedef struct Client {
     bool attention;                      /* asked for focus and did not get it */
     bool above, swept;                   /* swept: minimized by "show desktop" */
     bool modal, skip_switch, dialog, settings, native_full, mac, csd;
+    bool keep_requested_width;           /* frameless client with an unreported minimum */
     int title;                           /* title height, retained in fullscreen */
     unsigned long frame[5]; /* title, left, right, bottom, top */
     unsigned long frame_style[3];
