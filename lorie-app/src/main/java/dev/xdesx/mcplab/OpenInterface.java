@@ -147,6 +147,7 @@ public final class OpenInterface {
             showing = Math.max(before, SystemClock.uptimeMillis() + 2000);
         }
         stop("shown");
+        fault = "SESSION_ENDED"; // the worker may have seen the app leave first
         return new JSONObject().put("shown", true).put("soundRestored", soundBack);
     }
 

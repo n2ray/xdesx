@@ -38,6 +38,10 @@ public final class GuestPairingCheck {
             require(Files.readString(pair).contains("\"port\":12345"));
         }
         require(!Files.exists(pair));
+        Files.createFile(pair); // cut off by a power loss
+        try (GuestPairing again = GuestPairing.publish(home.toFile(), "{\"port\":12345}")) {
+            require(Files.readString(pair).contains("\"port\":12345"));
+        }
         Files.writeString(pair, "developer");
         mustReject(home);
         require(Files.readString(pair).equals("developer"));

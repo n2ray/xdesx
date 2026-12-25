@@ -34,9 +34,10 @@ final class GuestPairing implements AutoCloseable {
         if (!dir.equals(dir.toRealPath())) throw new IOException("invalid guest config");
         Path file = dir.resolve("open-v1.json");
         if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            // An unclean Android exit can leave our own expired key. Never replace a developer pairing.
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 320 ||
-                    !new String(Files.readAllBytes(file), StandardCharsets.UTF_8).startsWith(PREFIX))
+            // An unclean Android exit can leave our own expired key, a power cut an empty file.
+            // Never replace a developer pairing.
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 320 || (Files.size(file) > 0 &&
+                    !new String(Files.readAllBytes(file), StandardCharsets.UTF_8).startsWith(PREFIX)))
                 throw new IOException("pairing already exists");
         }
         byte[] value = (PREFIX + config.substring(1)).getBytes(StandardCharsets.UTF_8);

@@ -31,6 +31,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `APP_NOT_ALLOWED`：请用户在手机「更多 → 开放平台 → 应用白名单」添加，不要换别的途径操作。
 - `APP_IN_USE`：用户正在用这个应用。`APP_PLAYING`：它正在播放。告诉用户，等用户处理。
 - `APP_UNSUPPORTED`：系统设置这类与系统共用身份的应用无法单独静音，不支持。`SOUND_BUSY`：另一处静音还没结束，稍后再试一次。
+- `TAKEN_BY_USER`：用户自己打开了这个应用，会话已结束，声音已恢复。不要再打开，告诉用户做到哪一步，等用户说可以继续。
 - `STOPPED_BY_USER`：用户按了停止。不要重新打开，除非用户再次要求。
 - `PAGE_CHANGED`：目标已经变了，看返回的新页面再决定，不要盲目重试。
 - `OTHER_APP`：前面是系统弹窗或另一个应用，可用 `back` 离开；需要授权或登录时交给用户。

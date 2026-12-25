@@ -31,6 +31,8 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /** One app on one muted screen that nobody sees and that never takes the focus. A process of its own: when it ends for
@@ -52,6 +54,8 @@ public final class Worker {
     private Image frame;
     private int id;
     private boolean taken;
+    private final java.util.Set<Integer> ours = new java.util.HashSet<>();
+    private String how = "closed";
     private AppPage last;
     private java.lang.Process sound;
 
@@ -134,16 +138,31 @@ public final class Worker {
         for (Task t : tasks()) {
             if (t.display == Display.DEFAULT_DISPLAY) {
                 if (t.visible) throw new Fault("APP_IN_USE");
+                if (best == null) best = t;
             } else {
                 // A window on the xdesx desktop may be taken back unless the user is working in it.
                 Display on = IsolatedDisplay.manager().getDisplay(t.display);
                 String focus = exec("sh", "-c", "dumpsys window | grep -m1 mTopFocusedDisplayId=").replaceAll("\\D", "");
                 if (on == null || !on.getName().startsWith("Xdesx Window ") || focus.equals("" + t.display))
                     throw new Fault("APP_IN_USE");
+                // Only one can be taken, and the sound of the other would go too
+                if (best != null && best.display != Display.DEFAULT_DISPLAY) throw new Fault("APP_IN_USE");
+                best = t;
             }
-            if (best == null) best = t;
         }
         return best;
+    }
+
+    /** The user opened the app: it left for another screen, or they have a window of their own. It is theirs from then
+     *  on, with its sound, as after "show". The hidden screen's old windows would still lead into it. */
+    private void checkOurs() throws Exception {
+        for (Task t : tasks()) {
+            if (t.display == id) ours.add(t.task);
+            else if (t.visible || ours.contains(t.task)) {
+                how = "shown";
+                throw new Fault("TAKEN_BY_USER");
+            }
+        }
     }
 
     private void launch(Task old, String url) throws Exception {
@@ -185,7 +204,8 @@ public final class Worker {
         catch (TimeoutException moving) { /* an animation or a video: read it as it is */ }
     }
 
-    private AccessibilityNodeInfo root() {
+    private AccessibilityNodeInfo root() throws Exception {
+        checkOurs();
         ui.clearCache();
         List<AccessibilityWindowInfo> windows = ui.getWindowsOnAllDisplays().get(id);
         AccessibilityNodeInfo top = null;
@@ -257,8 +277,8 @@ public final class Worker {
 
     /** Null when done, or why not. */
     private String act(String op, JSONObject in) throws Exception {
-        if (op.equals("back")) { key(KeyEvent.KEYCODE_BACK); return null; }
         AccessibilityNodeInfo root = root();
+        if (op.equals("back")) { key(KeyEvent.KEYCODE_BACK); return null; }
         if (root == null || !pkg.contentEquals(root.getPackageName())) return "PAGE_CHANGED";
         if (op.equals("key")) {
             int code = keyCode(in.optString("key"));
@@ -334,7 +354,6 @@ public final class Worker {
     private void run(int width, int height, int dpi) throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         JSONObject request = new JSONObject(in.readLine());
-        String how = "closed";
         try {
             tasks = service("android.app.IActivityTaskManager", "activity_task");
             input = service("android.hardware.input.IInputManager", "input");
@@ -350,7 +369,16 @@ public final class Worker {
             JSONObject first = execute(request).put("display", id);
             if (taken) first.put("taken", true);
             System.out.println(first);
-            for (String line; (line = in.readLine()) != null; ) {
+            LinkedBlockingQueue<String> lines = new LinkedBlockingQueue<>();
+            Thread reader = new Thread(() -> {
+                try { for (String line; (line = in.readLine()) != null; ) lines.add(line); }
+                catch (java.io.IOException gone) { /* as its end */ }
+                lines.add("");
+            }, "xdesx-requests");
+            reader.setDaemon(true);
+            reader.start();
+            for (String line; !"".equals(line = lines.poll(500, TimeUnit.MILLISECONDS)); ) {
+                if (line == null) { checkOurs(); continue; }
                 request = new JSONObject(line);
                 if (request.getString("op").equals("shown")) { how = "shown"; break; }
                 System.out.println(execute(request));

@@ -56,7 +56,7 @@ recover(){
   while [ -d "$state" ]; do
     if read -r saved play focus owner pkg 2>/dev/null < "$state/before"; then
       kill -0 "$owner" 2>/dev/null || { how=closed; restore; return; }
-    elif [ "$n" -gt 5 ]; then rmdir "$state" 2>/dev/null
+    elif [ "$n" -gt 5 ]; then rm -f "$state/before"; rmdir "$state" 2>/dev/null # it ended before it muted anything
     fi
     n=$((n+1))
     [ "$n" -lt 60 ] || return 1
@@ -80,7 +80,8 @@ play=$(mode PLAY_AUDIO) && focus=$(mode TAKE_AUDIO_FOCUS) || fail SOUND_FAILED
 mkdir "$state" || fail SOUND_BUSY
 saved=$uid
 how=closed
-echo "$uid $play $focus $$ $pkg" > "$state/before" || { rm -f "$state/before"; rmdir "$state"; fail SOUND_FAILED; }
+# On the disk before anything is muted: the phone keeps the modes over a power loss, so it must keep this too
+echo "$uid $play $focus $$ $pkg" > "$state/before" && fsync "$state/before" || { rm -f "$state/before"; rmdir "$state"; fail SOUND_FAILED; }
 trap restore EXIT
 trap 'exit 1' HUP INT TERM
 for op in PLAY_AUDIO TAKE_AUDIO_FOCUS; do
