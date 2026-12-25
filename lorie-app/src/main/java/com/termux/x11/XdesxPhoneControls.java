@@ -59,10 +59,28 @@ final class XdesxPhoneControls {
     }
 
     private enum RowKind { ACTION, PAGE, DESTRUCTIVE }
-    private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END, QUIT }
+    private enum Page { MORE, PLATFORM, ACCESS, APPS, SESSIONS, GUIDE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END, QUIT }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
+    private final AiTasks ai;
+    private final Runnable aiChanged = this::refreshAi;
+    private AiTasks.Task shownTask;
+    private TextView aiProgress;
+    private int shownStatus;
+    private String appFilter = "";
+    private int appOffset;
+    private boolean allowedOnly;
+    private static final int PAGE_SIZE = 10;
+    private final Runnable countdown = new Runnable() {
+        public void run() {
+            if (showing() && page == Page.PLATFORM && shownTask != null && aiProgress != null) {
+                long seconds = Math.max(0, (shownTask.until - android.os.SystemClock.elapsedRealtime() + 999)/1000);
+                aiProgress.setText(labels.getString(R.string.ai_progress, shownTask.actions, shownTask.rows, seconds));
+                bar.postDelayed(this, 1000);
+            }
+        }
+    };
     private final PhoneControlBar bar;
     private final LinearLayout root;
     private boolean rail,railLeft;
@@ -83,6 +101,8 @@ final class XdesxPhoneControls {
 
     XdesxPhoneControls(Activity host, LinearLayout root, PhoneFunctionKeys functionKeys, Actions actions) {
         this.host = host;
+        ai = AiTasks.get(host);
+        ai.listen(aiChanged);
         this.functionKeys = functionKeys;
         this.actions = actions;
         this.root=root;
@@ -165,6 +185,8 @@ final class XdesxPhoneControls {
         if (onCable != cable) { cable = onCable; wirelessChanged(); }
     }
 
+    void showPlatform() { show(Page.PLATFORM); }
+
     boolean showing() { return sheet != null && sheet.isShowing(); }
     boolean typing() { return nameForm != null && nameForm.isShowing(); }
 
@@ -174,6 +196,8 @@ final class XdesxPhoneControls {
     }
 
     void close() {
+        ai.forget(aiChanged);
+        bar.removeCallbacks(countdown);
         AudioRoute.get(host).setListener(null);
         if (sheet != null) sheet.dismiss();
         if (bar.getParent() instanceof LinearLayout) ((LinearLayout)bar.getParent()).removeView(bar);
@@ -243,7 +267,9 @@ final class XdesxPhoneControls {
         boolean landscape = host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         barAction(landscape ? R.string.xu_switch_portrait : R.string.xu_switch_landscape,
                 landscape ? R.drawable.xu_rotate_to_landscape : R.drawable.xu_rotate_to_portrait, false, () -> actions.rotatePhone(!landscape));
-        barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, false, () -> show(Page.MORE));
+        if (ai.current() != null)
+            barAction(R.string.ai_title, R.drawable.xd_ic_platform, true, this::showPlatform);
+        barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, ai.current()!=null, () -> show(Page.MORE));
         if(page==Page.MORE && showing())bar.post(() -> {
             if(page==Page.MORE && showing())renderSheet();
         });
@@ -316,7 +342,7 @@ final class XdesxPhoneControls {
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);
         // Lowest priority moves into More first. Keep the escape routes on the rail.
-        int priority=title==R.string.xu_pad_more ? 7 : title==R.string.xu_pad_exit_game ? 6 :
+        int priority=title==R.string.xu_pad_more ? 7 : title==R.string.ai_title ? 6 : title==R.string.xu_pad_exit_game ? 6 :
                 title==R.string.xu_exit_fullscreen ? 5 : title==R.string.xu_direct_game_input ? 4 :
                 title==R.string.xu_pad_keyboard ? 3 : title==R.string.xu_phone_landscape_trackpad ? 2 :
                 title==R.string.xu_fn_keys ? 1 : 0;
@@ -331,6 +357,12 @@ final class XdesxPhoneControls {
 
     private void show(Page requested) {
         if (host.isFinishing() || host.isDestroyed()) return;
+        if (requested == Page.APPS && page != Page.APPS) {
+            appFilter = "";
+            appOffset = 0;
+            allowedOnly = false;
+            ai.refreshApps();
+        }
         page = requested;
         if (actions.wireless() != null) actions.wireless().search(page == Page.WIRELESS);
         if (showing()) { renderSheet(); return; }
@@ -341,6 +373,9 @@ final class XdesxPhoneControls {
         dialog.setOnDismissListener(which -> {
             if (typing()) nameForm.dismiss();
             if (sheet == dialog) {
+                bar.removeCallbacks(countdown);
+                shownTask = null;
+                aiProgress = null;
                 sheet = null; page = null; end = null; quit = null;
                 if (actions.wireless() != null) actions.wireless().search(false);
                 actions.menuDismissed();
@@ -364,8 +399,13 @@ final class XdesxPhoneControls {
         sizeWindow();
     }
 
+    private boolean platformChild() {
+        return page == Page.ACCESS || page == Page.APPS || page == Page.SESSIONS || page == Page.GUIDE;
+    }
+
     /** Where Back leads, null where it closes the sheet. */
     private Page parentPage() {
+        if (platformChild()) return Page.PLATFORM;
         return page == Page.TIMEOUT || page == Page.RECOVERY ? Page.SCREEN : page == Page.MORE || page == Page.END ? null : Page.MORE;
     }
 
@@ -391,7 +431,10 @@ final class XdesxPhoneControls {
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
-        int title = page == Page.QUIT ? R.string.xu_quit_app : page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
+        int title = page == Page.PLATFORM ? R.string.ai_title :
+                page == Page.ACCESS ? R.string.ai_access : page == Page.APPS ? R.string.ai_apps :
+                page == Page.SESSIONS ? R.string.ai_recent : page == Page.GUIDE ? R.string.ai_guide :
+                page == Page.QUIT ? R.string.xu_quit_app : page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
                 page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_pad_more;
         TextView heading = label(text(title), ClassicTheme.TITLE_SP, ink(), true);
         heading.setAccessibilityHeading(true);
@@ -422,7 +465,11 @@ final class XdesxPhoneControls {
             if(sheet.isShowing())sizeWindow();
             return;
         }
-        if (page == Page.QUIT) {
+        bar.removeCallbacks(countdown);
+        aiProgress = null;
+        if (page == Page.PLATFORM || platformChild()) {
+            platformPage(body);
+        } else if (page == Page.QUIT) {
             note(body,text(R.string.xu_confirm_quit));
             row(body,text(R.string.xu_quit_app),R.drawable.xu_bar_quit,null,RowKind.DESTRUCTIVE,() -> {
                 Runnable confirmed=quit;
@@ -525,7 +572,8 @@ final class XdesxPhoneControls {
                     });
             for(int i=0;i<bar.getChildCount();i++){
                 View key=bar.getChildAt(i);
-                if(key.getVisibility()==View.INVISIBLE && key.getContentDescription()!=null)
+                if(key.getVisibility()==View.INVISIBLE && key.getContentDescription()!=null
+                        && !text(R.string.ai_title).contentEquals(key.getContentDescription()))
                     row(devices,key.getContentDescription().toString(),0,null,RowKind.ACTION,() -> run(key::performClick));
             }
             boolean usingPhone = actions.usingPhoneDesktop();
@@ -557,12 +605,198 @@ final class XdesxPhoneControls {
             LinearLayout system = moreGroup(body, R.string.xu_system_help);
             row(system,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,
                     AppSession.get(host).injectorReady() ? RowKind.ACTION : RowKind.PAGE,() -> run(actions::permissions));
+            AiTasks.Task task = ai.current();
+            row(system, text(R.string.ai_title), R.drawable.xd_ic_platform,
+                    text(task != null ? task.status() : ai.enabled() ? R.string.ai_on : R.string.ai_off),
+                    RowKind.PAGE, this::showPlatform);
             row(system,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),RowKind.PAGE,() -> show(Page.UPDATE));
             row(system,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,RowKind.PAGE,() -> show(Page.HELP));
             row(system,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,RowKind.DESTRUCTIVE,() -> run(actions::endSession));
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
+    }
+
+    private boolean shownTrust;
+
+    private void refreshAi() {
+        AiTasks.Task task = ai.current();
+        int status = task == null ? 0 : task.status();
+        if ((page == Page.PLATFORM || platformChild()) && showing()) {
+            if (task == null || shownTask != task || shownStatus != status || page == Page.APPS
+                    || page == Page.ACCESS || page == Page.SESSIONS || shownTrust != ai.trusted()) {
+                renderBar();
+                renderSheet();
+            }
+            return;
+        }
+        if (shownTask != task || status != shownStatus) {
+            shownTask = task;
+            shownStatus = status;
+            renderBar();
+        }
+    }
+
+    private void platformPage(LinearLayout body) {
+        if (android.os.Build.VERSION.SDK_INT != 37) {
+            note(body,text(R.string.ai_unsupported));
+            return;
+        }
+        AiTasks.Task task = ai.current();
+        shownTask = task;
+        shownStatus = task == null ? 0 : task.status();
+        shownTrust = ai.trusted();
+        if (platformChild()) {
+            if (task != null) {
+                row(body, task.label, R.drawable.xd_ic_platform, text(task.status()),
+                        RowKind.PAGE, this::showPlatform);
+            }
+            if (page == Page.ACCESS) {
+                section(body, R.string.ai_local);
+                note(body, text(ai.enabled() ? ai.guestStatus() : R.string.ai_local_disabled));
+                section(body, R.string.ai_remote);
+                note(body, text(R.string.ai_ssh));
+            } else if (page == Page.APPS) {
+                platformApps(body);
+            } else if (page == Page.SESSIONS) {
+                java.util.List<AiTasks.Task> history = ai.history();
+                if (history.isEmpty()) note(body, text(R.string.ai_empty));
+                for (AiTasks.Task previous : history)
+                    note(body, labels.getString(R.string.ai_request, previous.label, text(previous.status()))
+                            + "  ·  " + labels.getString(R.string.ai_stats, previous.actions, previous.rows));
+                if (!history.isEmpty())
+                    row(body, text(R.string.ai_clear), 0, null, RowKind.DESTRUCTIVE, ai::clear);
+                note(body, text(R.string.ai_retention));
+            } else {
+                section(body, R.string.ai_cli);
+                note(body, text(R.string.ai_cli_note));
+                section(body, R.string.ai_skill);
+                note(body, text(R.string.ai_skill_note));
+                section(body, R.string.ai_limits);
+                note(body, text(R.string.ai_scope));
+                note(body, text(R.string.ai_wait));
+            }
+            return;
+        }
+        if (task != null) {
+            section(body, R.string.ai_tasks);
+            TextView title = label(labels.getString(R.string.ai_request, task.label, text(task.status())),
+                    17, ink(), true);
+            body.addView(title);
+            note(body, task.app);
+            if (!task.query.isEmpty()) note(body, labels.getString(R.string.ai_query, task.query));
+            aiProgress = label("", 13, muted(), false);
+            body.addView(aiProgress);
+            bar.post(countdown);
+            if (!task.approved) {
+                note(body, text(task.query.isEmpty() ? R.string.ai_scope : R.string.ai_search_scope));
+                View approve = row(body, text(R.string.ai_permit), R.drawable.xd_ic_shield, null,
+                        RowKind.ACTION, () -> {
+                            if (sheet != null && sheet.getWindow().getDecorView().hasWindowFocus()
+                                    && host.getDisplay().getDisplayId() == 0) ai.approve(task);
+                        });
+                approve.setFilterTouchesWhenObscured(true);
+                row(body, text(R.string.ai_deny), 0, null, RowKind.DESTRUCTIVE,
+                        () -> ai.finish(task, R.string.ai_denied));
+            } else {
+                if (task.paused) note(body, text(R.string.ai_resume_note));
+                boolean paused = task.paused;
+                row(body, text(paused ? R.string.ai_resume : R.string.ai_pause), 0, null,
+                        RowKind.ACTION, () -> ai.pause(task, !paused)).setFilterTouchesWhenObscured(true);
+                row(body, text(R.string.ai_stop), R.drawable.xu_pad_power, null,
+                        RowKind.DESTRUCTIVE, () -> ai.finish(task, R.string.ai_stopped));
+            }
+        }
+        switchRow(body, R.string.ai_enable, R.drawable.xd_ic_platform, ai.enabled(), ai::enable);
+        note(body, text(R.string.ai_intro));
+        int allowed = ai.selectedCount();
+        if (ai.trusted()) {
+            row(body, text(R.string.ai_trust_end), R.drawable.xd_ic_shield, null,
+                    RowKind.ACTION, ai::resetTrust);
+            note(body, text(R.string.ai_trust_active));
+        } else if (task == null && allowed > 0 && ai.enabled() && ai.guestStatus() == R.string.ai_guest_ready) {
+            long version = ai.policyVersion();
+            row(body, text(R.string.ai_trust), R.drawable.xd_ic_shield, null, RowKind.ACTION, () -> {
+                if (host.getDisplay().getDisplayId() != 0 || sheet == null ||
+                        !sheet.getWindow().getDecorView().hasWindowFocus()) return;
+                android.app.Dialog prompt = new SettingsUi(host).confirm(text(R.string.ai_trust),
+                        labels.getString(R.string.ai_trust_detail, allowed), text(R.string.ai_trust), () -> {
+                            if (host.getDisplay().getDisplayId() == 0 && showing()) ai.trust(version);
+                        });
+                prompt.getWindow().getDecorView().setFilterTouchesWhenObscured(true);
+            }).setFilterTouchesWhenObscured(true);
+        }
+        int connection = !ai.enabled() ? R.string.ai_off :
+                ai.guestStatus() == R.string.ai_guest_ready ? R.string.ai_connected :
+                ai.guestStatus() == R.string.ai_guest_starting ? R.string.ai_connecting : R.string.ai_offline;
+        row(body, text(R.string.ai_access), R.drawable.xd_ic_display, text(connection),
+                RowKind.PAGE, () -> show(Page.ACCESS));
+        row(body, text(R.string.ai_apps), R.drawable.xd_ic_shield, labels.getString(R.string.ai_allowed_count, allowed),
+                RowKind.PAGE, () -> show(Page.APPS));
+        row(body, text(R.string.ai_recent), R.drawable.xd_ic_history, Integer.toString(ai.history().size()),
+                RowKind.PAGE, () -> show(Page.SESSIONS));
+        row(body, text(R.string.ai_guide), R.drawable.xu_toolbar_help, null,
+                RowKind.PAGE, () -> show(Page.GUIDE));
+    }
+
+    private void searchApps() {
+        nameForm = new SettingsUi(host).input(text(R.string.ai_search), null, text(R.string.ai_hint),
+                appFilter, android.text.InputType.TYPE_CLASS_TEXT, text(android.R.string.ok), value -> {
+                    appFilter = value;
+                    appOffset = 0;
+                    root.post(() -> {
+                        actions.typingChanged();
+                        if (showing() && page == Page.APPS) renderSheet();
+                    });
+                    return true;
+                }, () -> root.post(actions::typingChanged));
+        actions.typingChanged();
+    }
+
+    private void platformApps(LinearLayout body) {
+        note(body, text(R.string.ai_allow_note));
+        row(body, text(R.string.ai_search), R.drawable.xd_ic_keyboard,
+                appFilter.isEmpty() ? null : appFilter, RowKind.ACTION, this::searchApps);
+        if (!appFilter.isEmpty()) row(body, text(R.string.ai_reset), R.drawable.xd_ic_close, null,
+                RowKind.ACTION, () -> { appFilter = ""; appOffset = 0; renderSheet(); });
+        switchRow(body, R.string.ai_only, R.drawable.xd_ic_shield, allowedOnly, on -> {
+            allowedOnly = on;
+            appOffset = 0;
+            renderSheet();
+        });
+        if (ai.loading()) { note(body, text(R.string.ai_loading)); return; }
+        java.util.List<AiTasks.Entry> matches = new java.util.ArrayList<>();
+        String query = appFilter.toLowerCase(java.util.Locale.ROOT);
+        for (AiTasks.Entry entry : ai.apps()) {
+            if (allowedOnly && !ai.allowed(entry)) continue;
+            if ((entry.label + " " + entry.pkg).toLowerCase(java.util.Locale.ROOT).contains(query))
+                matches.add(entry);
+        }
+        int count = matches.size();
+        if (count == 0) { note(body, text(R.string.ai_no_match)); return; }
+        appOffset = Math.min(appOffset, ((count - 1) / PAGE_SIZE) * PAGE_SIZE);
+        int start = appOffset;
+        int end = Math.min(start + PAGE_SIZE, count);
+        java.util.List<AiTasks.Entry> visible = matches.subList(start, end);
+        boolean all = true;
+        for (AiTasks.Entry entry : visible) if (!ai.allowed(entry)) all = false;
+        boolean grant = !all;
+        row(body, text(grant ? R.string.ai_allow_page : R.string.ai_remove_page), R.drawable.xd_ic_shield,
+                labels.getString(R.string.ai_range, start + 1, end, count), RowKind.ACTION,
+                () -> ai.setAllowed(visible, grant)).setFilterTouchesWhenObscured(true);
+        if (start > 0) row(body, text(R.string.ai_prev), R.drawable.xd_ic_back, null,
+                RowKind.ACTION, () -> { appOffset = start - PAGE_SIZE; renderSheet(); });
+        for (AiTasks.Entry entry : visible) {
+            appSwitch(body, entry.label + "\n" + entry.pkg, ai.allowed(entry),
+                    on -> ai.setAllowed(java.util.Collections.singletonList(entry), on));
+        }
+        if (end < count) row(body, text(R.string.ai_next), 0, null,
+                RowKind.PAGE, () -> { appOffset = end; renderSheet(); });
+        if (ai.selectedCount() != 0) {
+            row(body, text(R.string.ai_revoke_all), 0, null, RowKind.DESTRUCTIVE, () ->
+                    new SettingsUi(host).confirm(text(R.string.ai_revoke_all), text(R.string.ai_revoke_note),
+                            text(R.string.ai_revoke_all), ai::revokeAll));
+        }
     }
 
     private LinearLayout moreGroup(LinearLayout body, int title) {
@@ -746,17 +980,28 @@ final class XdesxPhoneControls {
 
     private void switchRow(LinearLayout body, int title, int image, boolean checked,
                            java.util.function.Consumer<Boolean> changed) {
+        switchRow(body, text(title), image, checked, changed);
+    }
+
+    private void appSwitch(LinearLayout body, String label, boolean checked,
+                           java.util.function.Consumer<Boolean> changed) {
+        switchRow(body, label, 0, checked, changed);
+    }
+
+    private void switchRow(LinearLayout body, String title, int image, boolean checked,
+                           java.util.function.Consumer<Boolean> changed) {
         android.widget.Switch toggle=new android.widget.Switch(host);
-        toggle.setText(text(title));
-        toggle.setCompoundDrawablesRelative(icon(image,Style.ACCENT,24),null,null,null);
+        toggle.setText(title);
+        if (image != 0) toggle.setCompoundDrawablesRelative(icon(image,Style.ACCENT,24),null,null,null);
         toggle.setCompoundDrawablePadding(dp(12));
         toggle.setTextColor(ink());
-        toggle.setTextSize(16);
+        toggle.setTextSize(image == 0 ? 14 : 16);
         toggle.setSwitchPadding(dp(12));
         toggle.setPadding(dp(14),dp(8),dp(14),dp(8));
         toggle.setMinHeight(dp(56));
         toggle.setBackground(ripple(card(),ClassicTheme.RADIUS_DP));
         toggle.setChecked(checked);
+        if (page == Page.PLATFORM || page == Page.APPS) toggle.setFilterTouchesWhenObscured(true);
         toggle.setOnCheckedChangeListener((button,on) -> changed.accept(on));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(MATCH,WRAP);
         params.topMargin=dp(4);

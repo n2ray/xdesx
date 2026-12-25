@@ -869,6 +869,7 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");
         writeAsset("xdesx-run");
+        writeOpenInterface();
         writeAsset("xdesx-size-launch");
         writeAsset("xdesx_deps.py");
         // beta releases wrote frozen per-app recipes here; profiles are the user's now (xdesx-run reads only
@@ -1399,6 +1400,15 @@ final class BuiltinLinux {
         writeAsset("xdesx-gpu.id");
     }
 
+    /** Share one skill without modifying any agent's per-user configuration. */
+    private void writeOpenInterface() throws IOException {
+        if (!xdesx() && !"io.github.n2ray.xdesx.aipreview".equals(c.getPackageName())) return;
+        writeAsset("xdesx");
+        try (InputStream skill = c.getAssets().open("xdesx/SKILL.md")) {
+            writeGuestFile("usr/local/share/xdesx/SKILL.md", new String(readAll(skill), StandardCharsets.UTF_8), 0644);
+        }
+    }
+
     /** Scripts come with the app (assets/linux), so changing them needs no new image. */
     private void writeAsset(String name) throws IOException {
         File f = new File(rootfs, "usr/local/bin/" + name);
@@ -1870,6 +1880,7 @@ final class BuiltinLinux {
                 writeSshKeys();
                 // Same for a session that only has SSH: a vendor-enabled one unpacks the bundle for its Vulkan runtime.
                 if (xdesx()) prepareGpuBundle();
+                writeOpenInterface();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
                     "XDESK_SSH_PORT=" + sshPort(), "XDESK_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));

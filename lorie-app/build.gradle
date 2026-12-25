@@ -2,6 +2,8 @@ apply plugin: 'com.android.application'
 apply from: '../lorie/version.gradle'
 
 android {
+    // Ship the same SKILL.md that we distribute to external Agent clients.
+    sourceSets.main.assets.srcDir(rootProject.file("tools/xdesx/cli/skills"))
     lint {
         if (project.hasProperty("xdesxStrictReleaseLint")) {
             abortOnError = true

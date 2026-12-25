@@ -61,6 +61,9 @@
             android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
         </provider>
+        <provider android:name="com.termux.x11.AiTaskProvider"
+            android:authorities="${applicationId}.automation" android:exported="true"
+            android:permission="android.permission.DUMP" />
         <provider android:name="com.termux.x11.AndroidFrameProbe"
             android:authorities="${applicationId}.androidframe"
             android:exported="true" android:permission="android.permission.DUMP" />

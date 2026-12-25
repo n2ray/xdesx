@@ -257,6 +257,11 @@ final class ShellActivation {
         }
     }
 
+    android.os.ParcelFileDescriptor openInterface() throws RemoteException {
+        IShellServer current = server;
+        return current != null && !stoppedByUser ? current.openInterface() : null;
+    }
+
     /** The wireless display's session, next to the app session: its end and the server's death are its owner's business. */
     void openWirelessSession(final ServiceConnection c) {
         open(c, true);

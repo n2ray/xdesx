@@ -1,6 +1,7 @@
 package com.termux.x11;
 
 import com.termux.x11.IInjector;
+import android.os.ParcelFileDescriptor;
 
 /** The process xdesx starts by itself through wireless debugging, see ShellServer. */
 interface IShellServer {
@@ -20,4 +21,6 @@ interface IShellServer {
      * few things only the shell user may do: device_config, dumpsys.
      */
     String run(String command) = 6;
+    /** A private lifetime socket. Returns the pairing data once and revokes access on EOF. */
+    ParcelFileDescriptor openInterface() = 7;
 }

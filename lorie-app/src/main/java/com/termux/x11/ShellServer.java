@@ -8,6 +8,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
+import dev.xdesx.mcplab.OpenInterface;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
@@ -117,6 +119,19 @@ public final class ShellServer extends IShellServer.Stub {
 
     @Override public int version() {
         return version;
+    }
+
+    // onTransact already checks the app UID. The guest never gets this Binder or an ADB key.
+    @Override public ParcelFileDescriptor openInterface() {
+        if (android.os.Build.VERSION.SDK_INT != 37) return null;
+        try {
+            ParcelFileDescriptor[] ends = ParcelFileDescriptor.createSocketPair();
+            new Thread(() -> OpenInterface.serveGuest(BuildConfig.APPLICATION_ID, ends[0]),
+                    "xdesx-open").start();
+            return ends[1];
+        } catch (IOException unavailable) {
+            return null;
+        }
     }
 
     @Override public synchronized IInjector newSession() {

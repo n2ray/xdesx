@@ -1807,6 +1807,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         AppUpdate.get(this).checkIfDue();
         // "End xdesx" on the notification of a web display or an app that outlived this screen: nothing to ask about
         if (endRequested()) endDesktop(); else openDesktop();
+        if (openAiRequest()) offerStartupSetup = false;
     }
     /**
      * The desktop: the app's own, at :19 - there is one owner of it in the process and this asks it to start (XdesxRuntime).
@@ -1824,7 +1825,17 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (openAiRequest()) return;
         if (endRequested()) confirmEndDesktop(); else openDesktop();
+    }
+    private boolean openAiRequest() {
+        android.content.Intent intent = getIntent();
+        if (!AiTasks.OPEN_TASK.equals(intent.getAction())) return false;
+        intent.setAction(null);
+        if (AiTasks.get(this).current() == null || getDisplay() == null || getDisplay().getDisplayId() != 0)
+            return false;
+        controls.showPlatform();
+        return true;
     }
     /** The notification's action, once: the recents hand the same intent out again. */
     private boolean endRequested() {
