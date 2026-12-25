@@ -17,7 +17,7 @@ xdesx click SESSION 12
 xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 ```
 
-- 页面是 `rows`：字符串是纯文字，`[编号, "文字", "click,type"]` 是控件，第三项写明能做什么和当前状态（checked、selected、disabled）。`#名称` 是没有文字的图标的内部名。
+- 页面是 `rows`：字符串是纯文字，`[编号, "文字", "click,type"]` 是控件，第三项写明能做什么和当前状态（checked、selected、disabled）。`#名称` 是没有文字的图标的内部名。文字里的 `\n` 是原文的换行；列表前的编号和圆点常是画上去的，不在文字里，需要时用 `--image` 核对。有 `truncated` 表示页面太长没有读全，这时不要用 `type` 改写长文字，没读到的部分会丢。
 - 编号在整个会话里不变。每次操作后自动返回新页面，`page` 为 `changes` 时只有新增和变化的行，`same` 是没变的行数，不在 rows 里不代表消失。需要全貌时用 `xdesx see SESSION --all`。
 - `type SESSION 编号 "文字"` 替换整个输入框，长文字或以 `-` 开头的文字用 `type SESSION 编号 -` 从标准输入读。`key SESSION enter` 相当于键盘上的搜索或发送键。
 - `scroll SESSION [编号] [next|prev]` 翻页，不写编号就翻最大的列表，`END` 表示到头。`back SESSION` 返回。

@@ -31,7 +31,7 @@ final class AppPage {
         boolean still(Row now) { return now != null && (!recycled || text.equals(now.text)); }
     }
 
-    private static final int NODES = 3000, ROWS = 400, TEXT = 4000, JOINED = 300, TOTAL = 40000;
+    private static final int NODES = 3000, ROWS = 400, TEXT = 30000, JOINED = 300, TOTAL = 40000; // one long text leaves room for the controls after it
     final int window;
     final Map<Integer, Row> rows = new HashMap<>();
     private final List<Integer> order = new ArrayList<>();
@@ -45,16 +45,20 @@ final class AppPage {
         walk(root, "", false, 0);
     }
 
-    static String clean(CharSequence s, int max) {
+    /** One space for any gap, but line breaks stay: they are the paragraphs and lists of a long text. */
+    static String clean(CharSequence s) {
         if (s == null) return "";
-        String t = s.toString().replaceAll("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]", "")
-                .replaceAll("[\\s\\p{Cc}]+", " ").trim();
-        return t.length() <= max ? t : t.substring(0, max) + "…";
+        return s.toString().replaceAll("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]", "")
+                .replaceAll("\\r\\n?|[\\u2028\\u2029]", "\n").replaceAll("[\\s\\p{Cc}&&[^\n]]+", " ")
+                .replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").trim();
     }
 
-    private static String own(AccessibilityNodeInfo n) {
-        String text = clean(n.getText(), TEXT);
-        return text.isEmpty() ? clean(n.getContentDescription(), TEXT) : text;
+    private String own(AccessibilityNodeInfo n) {
+        String text = clean(n.getText());
+        if (text.isEmpty()) text = clean(n.getContentDescription());
+        if (text.length() <= TEXT) return text;
+        truncated = true;
+        return text.substring(0, TEXT) + "…";
     }
 
     private static boolean has(AccessibilityNodeInfo n, AccessibilityAction action) { return n.getActionList().contains(action); }
