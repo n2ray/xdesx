@@ -272,6 +272,48 @@ final class TaskMover {
         return out;
     }
 
+    /** The display that has the keyboard, -1 when it cannot be read. */
+    static int focusedDisplay() {
+        try {
+            Object front = taskManager().getFocusedRootTaskInfo();
+            return front == null ? -1 : front.getClass().getField("displayId").getInt(front);
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "focused display", e);
+            return -1;
+        }
+    }
+
+    /**
+     * Gives the keyboard back to the display after a task moved away from it. Android ignores this until the moved
+     * activity has resumed, so it is asked until it holds. Android 12 and later only, like the sessions that need it.
+     */
+    static void refocus(int display) {
+        long start = android.os.SystemClock.uptimeMillis();
+        try {
+            IActivityTaskManager atm = taskManager();
+            do {
+                atm.focusTopTask(display);
+                if (focusedDisplay() == display) return;
+                android.os.SystemClock.sleep(2);
+            } while (android.os.SystemClock.uptimeMillis() - start < 300);
+            Log.w(TAG, "display " + display + " did not get the keyboard back");
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "focus display " + display, e);
+        }
+    }
+
+    /** The user is in something else on the phone, not in xdesx and not on its desktop. */
+    static boolean userElsewhere(String ownPackage) {
+        try {
+            Object front = taskManager().getFocusedRootTaskInfo();
+            return front != null && front.getClass().getField("displayId").getInt(front) == PHONE_DISPLAY
+                    && !belongsTo(front, ownPackage);
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "focused task", e);
+            return false;
+        }
+    }
+
     static boolean visible(Object info) {
         for (String name : new String[]{"visible", "isVisible"}) {
             try {

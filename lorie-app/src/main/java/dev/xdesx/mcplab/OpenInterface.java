@@ -2,6 +2,7 @@
 package dev.xdesx.mcplab;
 
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -43,6 +45,7 @@ public final class OpenInterface {
     private final byte[] key = new byte[32];
     private final SecureRandom random = new SecureRandom();
     private final Runnable taken;
+    private final BooleanSupplier elsewhere;
     private final BlockingQueue<JSONObject> answers = new ArrayBlockingQueue<>(4);
     private OutputStream app;
     private int asked;
@@ -60,8 +63,9 @@ public final class OpenInterface {
     private Thread errors;
     private int display, width, height;
 
-    private OpenInterface(Runnable taken) {
+    private OpenInterface(Runnable taken, BooleanSupplier elsewhere) {
         this.taken = taken;
+        this.elsewhere = elsewhere;
         random.nextBytes(key);
     }
 
@@ -111,6 +115,10 @@ public final class OpenInterface {
     }
     private static volatile Handoff handoff;
 
+    private static volatile long showing;
+    /** A desktop window may just be coming up or closing because of an agent, not the user. */
+    public static boolean showing() { return SystemClock.uptimeMillis() < showing; }
+
     /** InjectorService, before it starts an app in a desktop window: the display to take the running one from, or -1. */
     public static int waiting(String pkg) {
         Handoff now = handoff;
@@ -125,12 +133,19 @@ public final class OpenInterface {
     private JSONObject show() throws Exception {
         Handoff mine = new Handoff(pkg, display);
         handoff = mine;
+        long before = showing; // a file just asked for may still be opening
         try {
-            JSONObject answer = ask("show", new JSONObject().put("app", pkg).put("width", width).put("height", height));
+            showing = SystemClock.uptimeMillis() + 30_000;
+            // On the desktop the window opens without the keyboard: the user may be typing in another one
+            JSONObject answer = ask("show", new JSONObject().put("app", pkg).put("width", width).put("height", height)
+                    .put("quiet", !elsewhere.getAsBoolean()));
             if (answer.has("error")) return error(answer.getString("error"));
             Boolean ok = mine.done.poll(15, TimeUnit.SECONDS);
             if (!Boolean.TRUE.equals(ok)) return error("SHOW_FAILED");
-        } finally { handoff = null; }
+        } finally {
+            handoff = null;
+            showing = Math.max(before, SystemClock.uptimeMillis() + 2000);
+        }
         stop("shown");
         return new JSONObject().put("shown", true).put("soundRestored", soundBack);
     }
@@ -239,7 +254,10 @@ public final class OpenInterface {
         JSONObject view = command(new JSONObject().put("op", "open").put("url", url).put("image", in.optBoolean("image")), 40);
         display = view.optInt("display", -1);
         view.remove("display");
-        if (view.remove("taken") != null) taken.run();
+        if (view.remove("taken") != null) {
+            showing = SystemClock.uptimeMillis() + 2000;
+            taken.run();
+        }
         return view;
     }
 
@@ -261,6 +279,7 @@ public final class OpenInterface {
                 }
                 return new JSONObject().put("items", items);
             case "file":
+                showing = SystemClock.uptimeMillis() + 10_000;
                 return ask("file", new JSONObject().put("path", in.getString("path")));
             case "open":
                 return open(in);
@@ -316,12 +335,13 @@ public final class OpenInterface {
         output.write(sign(3, challenge, reply));
     }
 
-    /** @param taken runs when a session took back the app of a desktop window, which then has to close */
-    public static void serveGuest(ParcelFileDescriptor link, Runnable taken) {
+    /** @param taken runs when a session took back the app of a desktop window, which then has to close
+     *  @param elsewhere whether the user is in another app of the phone */
+    public static void serveGuest(ParcelFileDescriptor link, Runnable taken, BooleanSupplier elsewhere) {
         try (ParcelFileDescriptor fd = link;
              FileInputStream in = new FileInputStream(fd.getFileDescriptor());
              FileOutputStream out = new FileOutputStream(fd.getFileDescriptor())) {
-            new OpenInterface(taken).run(in, out);
+            new OpenInterface(taken, elsewhere).run(in, out);
         } catch (Exception | LinkageError failure) {
             // The app sees the end of the link. No message: it could quote a request.
             android.util.Log.w("XdesxOpen", "ended: " + failure.getClass().getName());

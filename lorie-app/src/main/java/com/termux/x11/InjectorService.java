@@ -1819,7 +1819,7 @@ public class InjectorService extends IInjector.Stub {
                     xdesxEditor = id;
                     // Returning from an X popup restores keyboard routing. Raising the same
                     // Android task again can make HyperOS recreate its activity.
-                    if (phoneDesktopBlurredEditor != id) injector.focus(id);
+                    if (phoneDesktopBlurredEditor != id && !agentShows()) injector.focus(id);
                     phoneDesktopBlurredEditor = -1;
                 } else if (xdesxEditor == id) {
                     VirtualDisplay desktop=appDisplays.get(desktopTarget);
@@ -1834,10 +1834,15 @@ public class InjectorService extends IInjector.Stub {
                     // The phone desktop handles launcher focus inside X. Raising its Android
                     // task as well can relaunch the previous activity on a uiMode change.
                     phoneDesktopBlurredEditor = phoneDesktop ? id : -1;
-                    if (desktopTarget > 0 && !phoneDesktop) injector.focus(desktopTarget);
+                    if (desktopTarget > 0 && !phoneDesktop && !agentShows()) injector.focus(desktopTarget);
                 }
             }
         });
+    }
+
+    /** A window an agent opens or empties changes the focus on the desktop. A user who is elsewhere keeps the phone's. */
+    private boolean agentShows() {
+        return dev.xdesx.mcplab.OpenInterface.showing() && TaskMover.userElsewhere(ownPackage);
     }
 
     @Override public void releaseXdesxDisplay(int id) {
@@ -1861,7 +1866,7 @@ public class InjectorService extends IInjector.Stub {
                         xdesxEditor = -1;
                         post(() -> {
                             synchronized (appDisplays) {
-                                if (xdesxEditor < 0 && xdesxNativeDisplay < 0 && desktopTarget > 0)
+                                if (xdesxEditor < 0 && xdesxNativeDisplay < 0 && desktopTarget > 0 && !agentShows())
                                     injector.focus(desktopTarget);
                             }
                         });
@@ -1949,7 +1954,15 @@ public class InjectorService extends IInjector.Stub {
             String pkg = component.split("/")[0];
             int from = dev.xdesx.mcplab.OpenInterface.waiting(pkg);
             if (from >= 0) {
-                boolean ok = TaskMover.moveWindowTask(from, displayId, pkg, -1) >= 0;
+                boolean ok;
+                synchronized (appDisplays) { // xdesxWindowFocus must not see the focus in between
+                    int front = TaskMover.focusedDisplay();
+                    boolean keep = front >= 0 && front != displayId
+                            && (xdesxEditor != displayId || TaskMover.userElsewhere(ownPackage));
+                    ok = TaskMover.moveWindowTask(from, displayId, pkg, -1) >= 0;
+                    // The move takes the keyboard along. It goes back, unless the desktop gave it to the new window.
+                    if (keep) TaskMover.refocus(front);
+                }
                 if (ok) AppDisplay.followWindowOrientation(displayId);
                 dev.xdesx.mcplab.OpenInterface.moved(ok);
                 return ok ? null : "The app could not be moved to the desktop";

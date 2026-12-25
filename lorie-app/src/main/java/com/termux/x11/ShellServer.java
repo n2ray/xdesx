@@ -126,7 +126,8 @@ public final class ShellServer extends IShellServer.Stub {
         if (android.os.Build.VERSION.SDK_INT != 37) return null;
         try {
             ParcelFileDescriptor[] ends = ParcelFileDescriptor.createSocketPair();
-            new Thread(() -> OpenInterface.serveGuest(ends[0], this::windowEmptied),
+            new Thread(() -> OpenInterface.serveGuest(ends[0], this::windowEmptied,
+                            () -> TaskMover.userElsewhere(BuildConfig.APPLICATION_ID)),
                     "xdesx-open").start();
             return ends[1];
         } catch (IOException unavailable) {
@@ -136,9 +137,9 @@ public final class ShellServer extends IShellServer.Stub {
 
     /** A session took the app of a desktop window: that window has nothing to show any more. */
     private void windowEmptied() {
-        InjectorService desktop;
-        synchronized (this) { desktop = session; }
-        if (desktop != null) desktop.checkWindowTasks();
+        InjectorService[] all;
+        synchronized (this) { all = new InjectorService[]{session, wirelessSession, splitSession}; }
+        for (InjectorService s : all) if (s != null) s.checkWindowTasks();
     }
 
     @Override public synchronized IInjector newSession() {

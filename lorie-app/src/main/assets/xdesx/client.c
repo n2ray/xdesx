@@ -379,6 +379,10 @@ int main(int argc, char **argv) {
     XStoreName(d, win, title);
     XChangeProperty(d, win, XInternAtom(d,"_NET_WM_NAME",False),XInternAtom(d,"UTF8_STRING",False),
                     8, PropModeReplace,(unsigned char *)title,strlen(title));
+    if (getenv("XDESX_QUIET")) { // the user did not open it: it asks not to take the focus
+        unsigned long never=0;
+        XChangeProperty(d,win,XInternAtom(d,"_NET_WM_USER_TIME",False),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&never,1);
+    }
     char *names[]={"WM_DELETE_WINDOW","_XDESX_NATIVE_FULLSCREEN","WM_PROTOCOLS","WM_STATE"};
     Atom atoms[4];
     if (!XInternAtoms(d,names,4,False,atoms)) return 1;

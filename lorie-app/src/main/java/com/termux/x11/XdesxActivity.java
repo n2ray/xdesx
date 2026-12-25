@@ -2989,7 +2989,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         return new int[]{Integer.parseInt(size[0]),Integer.parseInt(size[1])};
     }
     /** Opens a window that takes over the app an agent worked. Null, or why not. */
-    static String showPlatformApp(XdesxActivity desktop,String pkg,int width,int height) {
+    static String showPlatformApp(XdesxActivity desktop,String pkg,int width,int height,boolean quiet) {
         if (desktop==null || desktop.external<0 || desktop.switching || desktop.runtime==null || desktop.injector==null
                 || desktop.isFinishing()) return "DESKTOP_NOT_RUNNING";
         if (desktop.fullWindow!=null) return "DESKTOP_IS_FULLSCREEN";
@@ -2997,7 +2997,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         // An older window of the app would only be brought forward
         if (desktop.notificationWindow(pkg,user)!=null) return "WINDOW_ALREADY_OPEN";
         if (desktop.androidLimitReached()) return "WINDOW_LIMIT";
-        return desktop.runtime.requestAppWindow(pkg,user,width+"x"+height) ? null : "DESKTOP_NOT_RUNNING";
+        return desktop.runtime.requestAppWindow(pkg,user,width+"x"+height,quiet) ? null : "DESKTOP_NOT_RUNNING";
     }
     static String openLinuxFile(XdesxActivity desktop,String path) {
         if (desktop==null || desktop.external<0 || desktop.linux==null) return "DESKTOP_NOT_RUNNING";

@@ -446,9 +446,10 @@ final class XdesxRuntime {
     }
 
     /** Use the launcher's X client so the same selection also restores a minimized window. */
-    boolean requestAppWindow(String pkg, int user) { return requestAppWindow(pkg, user, null); }
-    /** @param size WxH for a window that takes over a running app, null for an ordinary one */
-    boolean requestAppWindow(String pkg, int user, String size) {
+    boolean requestAppWindow(String pkg, int user) { return requestAppWindow(pkg, user, null, false); }
+    /** @param size WxH for a window that takes over a running app, null for an ordinary one
+     *  @param quiet the window opens without the keyboard, behind the one in use */
+    boolean requestAppWindow(String pkg, int user, String size, boolean quiet) {
         if (!state.running() || socket == null) return false;
         List<String> apps=this.apps;
         String suffix=user==android.os.Process.myUserHandle().hashCode() ? "" : "@"+user;
@@ -465,6 +466,7 @@ final class XdesxRuntime {
             env.put("XDESK_MENU",socketName);
             env.put("LD_LIBRARY_PATH",path("lib").getPath());
             if (size!=null) env.put("XDESX_SIZE",size);
+            if (quiet) env.put("XDESX_QUIET","1");
             client.redirectErrorStream(true).redirectOutput(new File("/dev/null"));
             try { client.start(); return true; }
             catch (IOException | RuntimeException e) { android.util.Log.w("XDesX","activate notification window",e); return false; }

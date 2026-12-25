@@ -304,7 +304,7 @@ final class OpenPlatform {
                 case "open": return open(asked.getString("app"));
                 case "show":
                     failure = onDesktop(desktop -> XdesxActivity.showPlatformApp(desktop, asked.optString("app"),
-                            asked.optInt("width"), asked.optInt("height")));
+                            asked.optInt("width"), asked.optInt("height"), asked.optBoolean("quiet")));
                     break;
                 case "file":
                     failure = onDesktop(desktop -> XdesxActivity.openLinuxFile(desktop, asked.optString("path")));

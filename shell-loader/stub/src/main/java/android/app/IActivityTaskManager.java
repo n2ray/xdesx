@@ -19,6 +19,7 @@ public interface IActivityTaskManager extends IInterface {
     List<?> getAllStackInfos() throws RemoteException;
     List<?> getAllStackInfosOnDisplay(int display) throws RemoteException;
     void moveStackToDisplay(int task, int display) throws RemoteException;
+    void focusTopTask(int display) throws RemoteException;
     ActivityTaskManager.RootTaskInfo getFocusedRootTaskInfo() throws RemoteException;
     List<?> getAllRootTaskInfos() throws RemoteException;
     List<?> getAllRootTaskInfosOnDisplay(int display) throws RemoteException;
