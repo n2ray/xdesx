@@ -123,6 +123,16 @@ final class XdesxLinux implements AutoCloseable {
         });
     }
 
+    /** Opens a file with its default program on the desktop. */
+    void open(String path) {
+        submit(() -> {
+            startSession();
+            String result = launcher.launch(java.util.Arrays.asList("", "0", "",
+                    "xdg-open '" + path.replace("'", "'\\''") + "'", "", "", "", ""));
+            if (result.startsWith("!")) throw new IOException(result.substring(1));
+        });
+    }
+
     private Boolean storageGranted;
 
     void storageStatus() {

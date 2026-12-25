@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Small, unprivileged xdesx Ubuntu client. Authenticated phone loopback only."""
+"""The xdesx command: works allowed Android apps on a hidden, muted screen, from the built-in Ubuntu.
+Talks to the phone over its loopback only, signed with a key that xdesx puts into this home directory."""
 import argparse
 import base64
 import hmac
@@ -10,22 +11,19 @@ import configparser
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import sys
-import time
-import uuid
+import tempfile
 
 SHARE = Path("/mnt/xdesx")
-PROBE = SHARE / ".xdesx-probe-v1"
-
-
 PAIR = Path.home() / ".config/xdesx/open-v1.json"
 
 
 class Error(Exception):
-    pass
+    def __init__(self, code, answer=None):
+        super().__init__(code)
+        self.answer = {**(answer or {}), "error": code}
 
 
 def receive(sock, size):
@@ -43,12 +41,14 @@ def android(command):
         if not stat.S_ISREG(PAIR.lstat().st_mode) or PAIR.stat().st_mode & 0o077:
             raise Error("INVALID_PAIRING")
         config = json.loads(PAIR.read_bytes())
+        if config.get("off"):
+            raise Error("PLATFORM_OFF")
         key = base64.b64decode(config["key"], validate=True)
         port = config["port"]
         if len(key) != 32 or type(port) is not int or not 1024 <= port <= 65535:
             raise Error("INVALID_PAIRING")
         payload = json.dumps(command, ensure_ascii=False, separators=(",", ":")).encode()
-        if len(payload) > 1024:
+        if len(payload) > 65536:
             raise Error("REQUEST_TOO_LARGE")
         with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
             client = os.urandom(32)
@@ -60,10 +60,10 @@ def android(command):
 
             if not hmac.compare_digest(receive(sock, 32), sign(1)):
                 raise Error("INVALID_SERVER")
-            sock.settimeout({"open": 78, "status": 3}.get(command["op"], 35))
+            sock.settimeout(90)  # the phone answers sooner, also when an app hangs
             sock.sendall(struct.pack(">I", len(payload)) + payload + sign(2, payload))
             size, = struct.unpack(">I", receive(sock, 4))
-            if not 0 < size <= 262144:
+            if not 0 < size <= 8 << 20:
                 raise Error("INVALID_RESPONSE")
             raw = receive(sock, size)
             if not hmac.compare_digest(receive(sock, 32), sign(3, raw)):
@@ -72,7 +72,7 @@ def android(command):
             if not isinstance(result, dict):
                 raise Error("INVALID_RESPONSE")
             if "error" in result:
-                raise Error(result["error"])
+                raise Error(result["error"], result)
             return result
     except TimeoutError:
         raise Error("ANDROID_TIMEOUT")
@@ -82,38 +82,7 @@ def android(command):
         raise Error("INVALID_PAIRING")
 
 
-def ready():
-    try:
-        # Discovery hint only. The proof of a round trip requires a fresh matching reply.
-        marker = (PROBE / "ready").lstat()
-        return stat.S_ISREG(marker.st_mode) and 0 <= time.time() - marker.st_mtime < 45
-    except OSError:
-        return False
-
-
-def capabilities():
-    can_share = SHARE.is_dir() and os.access(SHARE, os.W_OK)
-    ops = ["doctor", "apps [filter]"]
-    if can_share:
-        ops.append("share FILE")
-    online = ready()
-    if online:
-        ops.append("workspace probe")
-    state = {"probe": "ready" if online else "offline", "appControl": False, "screenshots": False}
-    try:
-        status = android({"op": "status"})
-        if status.get("api") == 1:
-            state.update(status, appControl=True, mode="whitelist", audio="app-muted")
-            ops.extend(["android apps [filter] [--offset N]", "open PACKAGE [QUERY]", "observe SESSION",
-                        "click SESSION REV REF", "input SESSION REV REF TEXT",
-                        "scroll SESSION REV REF [next|prev]", "back SESSION REV", "close SESSION"])
-    except Error as exc:
-        state["status"] = str(exc)
-    return {"version": "0.2", "commands": ops, "share": str(SHARE) if can_share else None,
-            "android": state}
-
-
-def apps(query, limit):
+def linux_apps(query):
     # Read metadata only. Never run Exec or TryExec from a desktop file.
     roots = [Path(os.getenv("XDG_DATA_HOME") or Path.home()/".local/share")]
     roots += [Path(s) for s in (os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if s.startswith("/")]
@@ -142,8 +111,7 @@ def apps(query, limit):
                     rows.append({"id": key, "name": name, **({"zh": zh} if zh and zh != name else {})})
             except (OSError, configparser.Error, KeyError, UnicodeError):
                 continue
-    return {"platform": "linux", "count": len(rows), "items": rows[:limit],
-            "truncated": len(rows) > limit}
+    return rows
 
 
 def share(src):
@@ -167,91 +135,115 @@ def share(src):
     return {"copy": str(dest), "bytes": dest.stat().st_size, "androidPicker": "xdesx"}
 
 
-def probe():
-    if not ready():
-        raise Error("ANDROID_PROBE_OFFLINE")
-    token = uuid.uuid4().hex
-    request = PROBE / ("probe-" + token)
-    response = PROBE / ("reply-" + token)
-    request.mkdir()
+LIMIT = 40
+
+
+def apps(query):
+    result = {}
     try:
-        end = time.monotonic() + 8
-        while time.monotonic() < end:
-            if response.exists():
-                if not stat.S_ISREG(response.lstat().st_mode):
-                    raise Error("INVALID_REPLY")
-                with response.open("rb") as stream:
-                    raw = stream.read(96)
-                match = re.fullmatch(rb"released ([1-9][0-9]{0,8})", raw)
-                if not match:
-                    raise Error("ANDROID_PROBE_FAILED")
-                return {"display": int(match.group(1)), "ownFocus": True,
-                        "stealTopFocus": False, "released": True}
-            time.sleep(.08)
-        raise Error("PROBE_TIMEOUT")
-    finally:
-        try:
-            request.rmdir()
-        except FileNotFoundError:
-            pass
+        result["android"] = android({"op": "apps", "filter": query})["items"]
+    except Error as exc:
+        result["android"], result["androidError"] = [], str(exc)
+    result["linux"] = linux_apps(query)
+    for name in ("android", "linux"):
+        if len(result[name]) > LIMIT:
+            result[name + "More"] = len(result[name]) - LIMIT  # a filter finds them
+            del result[name][LIMIT:]
+    return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description="xdesx Ubuntu CLI • JSON output. Start with: xdesx capabilities")
-    root = parser
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("capabilities", help="Discover available commands without enumerating files or apps")
-    sub.add_parser("doctor", help="Check shared storage, optional tools and Android probe")
-    ls = sub.add_parser("apps", help="Search Linux desktop entries by ID or name (metadata only)")
-    ls.add_argument("filter", nargs="?", default="")
-    ls.add_argument("--limit", type=int, default=12, metavar="1..100")
-    sub.add_parser("share", help="Copy one file to the Android xdesx document provider; never overwrite").add_argument("file", type=Path)
-    sub.add_parser("workspace", help="Experimental one-shot blank Android display test").add_argument("action", choices=["probe"])
-    catalog = sub.add_parser("android", help="Search Android apps allowed by the phone owner")
-    catalog.add_argument("action", choices=["apps"])
-    catalog.add_argument("filter", nargs="?", default="")
-    catalog.add_argument("--offset", type=int, default=0)
-    start = sub.add_parser("open", help="Request an isolated Android app window or supported search")
-    start.add_argument("app", metavar="PACKAGE")
-    start.add_argument("query", nargs="?", default="")
-    for action in ("observe", "click", "scroll", "input", "back", "close"):
-        parser = sub.add_parser(action)
-        parser.add_argument("session")
-        if action in ("click", "scroll", "input", "back"):
-            parser.add_argument("rev")
-        if action in ("click", "scroll", "input"):
-            parser.add_argument("ref", type=int)
-        if action == "input":
-            parser.add_argument("text")
-        if action == "scroll":
-            parser.add_argument("direction", nargs="?", choices=["next", "prev"], default="next")
-    args = root.parse_args()
-    if args.cmd == "capabilities":
-        return capabilities()
-    if args.cmd == "doctor":
-        return {**capabilities(), "arch": os.uname().machine, "displayEnv": bool(os.getenv("DISPLAY")),
-                "tools": [k for k in ("claude", "codex", "ffmpeg", "magick", "libreoffice") if shutil.which(k)]}
-    if args.cmd == "apps":
-        if not 1 <= args.limit <= 100:
-            raise Error("INVALID_LIMIT")
-        return apps(args.filter, args.limit)
-    if args.cmd == "share":
-        return share(args.file)
-    if args.cmd == "android":
-        if args.offset < 0:
-            raise Error("INVALID_OFFSET")
-        return android({"op":"apps", "filter":args.filter, "offset":args.offset})
-    if args.cmd == "workspace":
-        return probe()
-    params = vars(args)
-    op = params.pop("cmd")
-    params["op"] = params.pop("direction", op)
-    return android(params)
+def show(what):
+    path = Path(what).expanduser()
+    if not path.exists():
+        return android({"op": "show", "session": what})
+    path = path.resolve()
+    # The desktop opens it, wherever this runs: an SSH login has no screen.
+    android({"op": "file", "path": str(path)})
+    return {"shown": str(path)}
+
+
+def save_picture(result):
+    """Leaves the picture in a file, the answer names it."""
+    data = result.pop("jpeg", None)
+    if data:
+        folder = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "xdesx"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
+            out.write(base64.b64decode(data))
+        # One per session: the newest is the only one still true
+        path = folder / f"{result.get('session', 'screen')}.jpg"
+        os.replace(out.name, path)
+        result["image"] = str(path)
+    return result
+
+
+def target(text):
+    """REF, or X,Y on the picture"""
+    x, comma, y = text.partition(",")
+    return {"x": int(x), "y": int(y)} if comma else {"ref": int(x)}
+
+
+def command(argv):
+    parser = argparse.ArgumentParser(prog="xdesx", epilog="Every command prints one line of JSON. A page is a list of rows: "
+        "\"text\", or [REF, \"text\", \"what it takes\"] for a control. After the first page only new and changed rows come.",
+        description="Work allowed Android apps on a hidden, muted screen, from the built-in Ubuntu.")
+    sub = parser.add_subparsers(dest="op", required=True, metavar="COMMAND")
+
+    def add(name, text, *args):
+        p = sub.add_parser(name, help=text, description=text)
+        for arg in args:
+            p.add_argument(arg)
+        return p
+    add("status", "is the phone reachable, how many apps are allowed, and the running session")
+    add("apps", "allowed Android apps and installed Linux apps").add_argument("filter", nargs="?", default="")
+    p = add("open", "start a session with an allowed Android app, by package name", "app")
+    p.add_argument("--url", default="", help="a link for the app to open")
+    p.add_argument("--image", action="store_true", help="also save a picture of the screen")
+    p = add("see", "what changed on the page", "session")
+    p.add_argument("--all", action="store_true", help="the whole page")
+    p.add_argument("--image", action="store_true", help="also save a picture of the screen")
+    add("click", "tap a control, or a point of the picture", "session").add_argument("target", type=target, metavar="REF|X,Y")
+    p = add("type", "replace the text of a field", "session")
+    p.add_argument("ref", type=int)
+    p.add_argument("text", help="- reads it from standard input")
+    add("key", "press a key in the focused field: enter is its search or send button", "session").add_argument(
+        "key", choices=["enter", "tab", "escape", "delete", "up", "down", "left", "right"])
+    p = add("scroll", "scroll a list, the largest one without REF", "session")
+    p.add_argument("ref", type=int, nargs="?")
+    p.add_argument("direction", nargs="?", choices=["next", "prev"], default="next")
+    add("back", "Android's Back", "session")
+    add("show", "move the session's app to the xdesx desktop for the user, or open a Linux file there", "what")
+    add("close", "end the session and close its app", "session")
+    add("share", "copy a file to /mnt/xdesx, where Android's file picker finds it under xdesx").add_argument("file", type=Path)
+    return {k: v for k, v in vars(parser.parse_args(argv)).items() if v is not None}
+
+
+def main(argv):
+    # "scroll SESSION prev": the list may be left out
+    if len(argv) == 3 and argv[0] == "scroll" and argv[2] in ("next", "prev"):
+        request = {"op": "scroll", "session": argv[1], "direction": argv[2]}
+    else:
+        request = command(argv)
+    op = request["op"]
+    if op == "apps":
+        return apps(request["filter"])
+    if op == "share":
+        return share(request["file"])
+    if op == "show":
+        return show(request["what"])
+    if op == "click":
+        request.update(request.pop("target"))
+    if op == "scroll":
+        request["prev"] = request.pop("direction") == "prev"
+    if op == "type" and request["text"] == "-":
+        request["text"] = sys.stdin.read()
+    return save_picture(android(request))
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), ensure_ascii=False, separators=(",", ":")))
+        print(json.dumps(main(sys.argv[1:]), ensure_ascii=False, separators=(",", ":")))
     except (Error, OSError) as exc:
-        print(json.dumps({"error": str(exc) if isinstance(exc, Error) else type(exc).__name__}))
+        failed = save_picture(exc.answer) if isinstance(exc, Error) else {"error": type(exc).__name__}
+        print(json.dumps(failed, ensure_ascii=False, separators=(",", ":")))
         sys.exit(1)

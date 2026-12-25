@@ -30,6 +30,14 @@ public final class GuestPairingCheck {
             }
             require(!Files.exists(pair));
         }
+        // Switched off, then on again: the late close of the one leaves the other alone
+        GuestPairing off = GuestPairing.publish(home.toFile(), "{\"off\":true}");
+        require(Files.readString(pair).contains("\"off\":true"));
+        try (GuestPairing on = GuestPairing.publish(home.toFile(), "{\"port\":12345}")) {
+            off.close();
+            require(Files.readString(pair).contains("\"port\":12345"));
+        }
+        require(!Files.exists(pair));
         Files.writeString(pair, "developer");
         mustReject(home);
         require(Files.readString(pair).equals("developer"));

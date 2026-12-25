@@ -20,10 +20,9 @@
 -checkdiscard class com.termux.x11.mac.MacDiscovery
 
 # app_process loads this entry point from the installed APK.
--keep class dev.xdesx.mcplab.Research { public static void main(java.lang.String[]); }
+-keep class dev.xdesx.mcplab.Worker { public static void main(java.lang.String[]); }
 -keep class com.termux.x11.AppDisplay {
     static android.content.Context shellContext();
     static int flags(java.lang.String);
+    static void followWindowOrientation(int);
 }
-
--keep class dev.xdesx.mcplab.OpenInterface { public static void main(java.lang.String[]); }

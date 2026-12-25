@@ -2,14 +2,12 @@
 import importlib.machinery
 import importlib.util
 import os
-import sys
 import json
 import base64
 import hmac
 import struct
 from pathlib import Path
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
@@ -25,37 +23,9 @@ class ClientTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.shared = self.root / "shared"
         self.shared.mkdir()
-        self.probe = self.shared / ".xdesx-probe-v1"
-        paths = patch.multiple(client, SHARE=self.shared, PROBE=self.probe, PAIR=self.root / "open-v1.json")
+        paths = patch.multiple(client, SHARE=self.shared, PAIR=self.root / "open-v1.json")
         paths.start()
         self.addCleanup(paths.stop)
-
-    def test_discovery_does_not_advertise_unavailable_actions(self):
-        self.shared.rmdir()
-        caps = client.capabilities()
-        self.assertEqual(caps["commands"], ["doctor", "apps [filter]"])
-        self.assertFalse(any(caps["android"][k] for k in ("appControl", "screenshots")))
-        with self.assertRaisesRegex(client.Error, "ANDROID_PROBE_OFFLINE"):
-            client.probe()
-
-    def test_stale_marker(self):
-        self.probe.mkdir()
-        marker = self.probe / "ready"
-        marker.touch()
-        self.assertIn("workspace probe", client.capabilities()["commands"])
-        old = time.time() - 60
-        os.utime(marker, (old, old))
-        self.assertFalse(client.ready())
-
-    def test_probe_rejects_bad_reply_and_removes_request(self):
-        self.probe.mkdir()
-        (self.probe / "ready").touch()
-        with patch.object(client.uuid, "uuid4") as generate:
-            generate.return_value.hex = "a" * 32
-            (self.probe / ("reply-" + "a" * 32)).write_bytes(b"released 0")
-            with self.assertRaisesRegex(client.Error, "ANDROID_PROBE_FAILED"):
-                client.probe()
-        self.assertFalse(list(self.probe.glob("probe-*")))
 
     def test_share_exclusive(self):
         src = self.root / "report.txt"
@@ -87,27 +57,50 @@ class ClientTest(unittest.TestCase):
                 f"Exec=touch {self.root}/executed\n")
         (home / "applications/a.desktop").write_text("[Desktop Entry]\nHidden=true\n")
         with patch.dict(os.environ, XDG_DATA_HOME=str(home), XDG_DATA_DIRS=str(sys)):
-            result = client.apps("测试", 1)
-        self.assertEqual(result["count"], 2)
-        self.assertTrue(result["truncated"])
-        self.assertEqual(result["items"][0]["id"], "b.desktop")
+            result = client.linux_apps("测试")
+        self.assertEqual([app["id"] for app in result], ["b.desktop", "c.desktop"])
         self.assertFalse((self.root / "executed").exists())
 
-    def test_android_routes(self):
+    def test_requests(self):
         for args, request in [
-            (["android", "apps", "绘图", "--offset", "30"], {"op": "apps", "filter": "绘图", "offset": 30}),
-            (["open", "org.example.draw"], {"op": "open", "app": "org.example.draw", "query": ""}),
-            (["input", "w", "v", "8", "新文件"], {"op": "input", "session": "w", "rev": "v", "ref":8, "text":"新文件"}),
-            (["open", "xhs", "中文搜索"], {"op": "open", "app": "xhs", "query": "中文搜索"}),
-            (["scroll", "w", "v", "3"], {"op": "next", "session": "w", "ref": 3, "rev": "v"}),
-            (["scroll", "w", "v", "4", "prev"], {"op": "prev", "session": "w", "ref": 4, "rev": "v"}),
-            (["click", "w", "v", "1"], {"op": "click", "session": "w", "ref": 1, "rev": "v"}),
-            (["back", "w", "v"], {"op": "back", "session": "w", "rev": "v"}),
+            (["status"], {"op": "status"}),
+            (["open", "org.example.draw"], {"op": "open", "app": "org.example.draw", "url": "", "image": False}),
+            (["open", "a.b", "--url", "geo:1,2"], {"op": "open", "app": "a.b", "url": "geo:1,2", "image": False}),
+            (["see", "w", "--all"], {"op": "see", "session": "w", "all": True, "image": False}),
+            (["click", "w", "8"], {"op": "click", "session": "w", "ref": 8}),
+            (["click", "w", "8,120"], {"op": "click", "session": "w", "x": 8, "y": 120}),
+            (["type", "w", "8", "新文件"], {"op": "type", "session": "w", "ref": 8, "text": "新文件"}),
+            (["key", "w", "enter"], {"op": "key", "session": "w", "key": "enter"}),
+            (["scroll", "w"], {"op": "scroll", "session": "w", "prev": False}),
+            (["scroll", "w", "prev"], {"op": "scroll", "session": "w", "prev": True}),
+            (["scroll", "w", "4", "prev"], {"op": "scroll", "session": "w", "ref": 4, "prev": True}),
+            (["back", "w"], {"op": "back", "session": "w"}),
+            (["show", "w"], {"op": "show", "session": "w"}),
             (["close", "w"], {"op": "close", "session": "w"}),
         ]:
-            with patch.object(sys, "argv", ["xdesx", *args]), patch.object(client, "android") as call:
-                client.main()
+            with patch.object(client, "android", return_value={}) as call:
+                client.main(args)
                 call.assert_called_once_with(request)
+
+    def test_show_file_goes_to_the_desktop(self):
+        page = self.root / "page.html"
+        page.touch()
+        with patch.object(client, "android", return_value={}) as call:
+            client.main(["show", str(page)])
+            call.assert_called_once_with({"op": "file", "path": str(page.resolve())})
+
+    def test_picture_is_a_private_file_also_of_a_failure(self):
+        answer = {"session": "w", "jpeg": base64.b64encode(b"jpeg").decode()}
+        with patch.dict(os.environ, XDG_CACHE_HOME=str(self.root)):
+            for result in (client.save_picture(dict(answer)), client.save_picture(client.Error("END", dict(answer)).answer)):
+                self.assertNotIn("jpeg", result)
+                self.assertEqual(Path(result["image"]).read_bytes(), b"jpeg")
+                self.assertEqual(Path(result["image"]).stat().st_mode & 0o077, 0)
+
+    def test_apps_without_the_phone(self):
+        with patch.object(client, "linux_apps", return_value=[{"id": str(n)} for n in range(50)]):
+            result = client.apps("")
+        self.assertEqual((result["androidError"], len(result["linux"]), result["linuxMore"]), ("ANDROID_OFFLINE", 40, 10))
 
     def test_private_pairing_required(self):
         client.PAIR.write_text("{}")
@@ -116,6 +109,14 @@ class ClientTest(unittest.TestCase):
             with self.assertRaisesRegex(client.Error, "INVALID_PAIRING"):
                 client.android({"op": "status"})
             net.assert_not_called()
+
+    def test_switched_off_is_not_offline(self):
+        client.PAIR.write_text('{"owner":"xdesx-android-v1","off":true}')
+        client.PAIR.chmod(0o600)
+        with self.assertRaisesRegex(client.Error, "PLATFORM_OFF"):
+            client.android({"op": "status"})
+        with patch.object(client, "linux_apps", return_value=[{"id": "a"}]):
+            self.assertEqual(client.apps(""), {"android": [], "androidError": "PLATFORM_OFF", "linux": [{"id": "a"}]})
 
     def test_authenticated_exchange(self):
         key = bytes(range(32))

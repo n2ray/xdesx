@@ -308,6 +308,10 @@ int main(int argc, char **argv) {
     unsigned num_mask = XkbKeysymToModifiers(d, XK_Num_Lock);
     unsigned scroll_mask = XkbKeysymToModifiers(d, XK_Scroll_Lock);
     int w = 800, h = fixed1080 ? 450 : 560;
+    // A running app moves into this window: open at its size, and never restart it.
+    const char *size_wanted = getenv("XDESX_SIZE");
+    int tw, th, takeover = size_wanted && sscanf(size_wanted,"%dx%d",&tw,&th)==2 && tw>0 && th>0 && tw<=8192 && th<=8192;
+    if (takeover) { w = tw; h = th; }
     Window win = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, w, h, 0, 0, 0); // the origin: the WM places it
     // Keep the overlap even before ConfigureNotify reaches this client.
     XSetWindowAttributes gravity={.bit_gravity=NorthWestGravity};
@@ -324,7 +328,7 @@ int main(int argc, char **argv) {
     Atom activate = XInternAtom(d, "_XDESX_ACTIVATE", False);
     const int mac_session = !strncmp(identity,"xdesx.mac.",10);
     int restart=1;
-    if(argv[1][0]>='0' && argv[1][0]<='9'){
+    if(!takeover && argv[1][0]>='0' && argv[1][0]<='9'){
         restart=resize_preflight(menu,argv[1],argv[2],identity,key);
         if(!restart) return 1;
     }

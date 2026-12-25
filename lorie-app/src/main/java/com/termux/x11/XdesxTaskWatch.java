@@ -67,6 +67,8 @@ final class XdesxTaskWatch {
         }
     }
 
+    void recheck() { handler.post(check); }
+
     private synchronized void checkEmpty() {
         if (listener==null) return;
         for (int display:windows.keySet()) try {

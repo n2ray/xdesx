@@ -241,11 +241,11 @@ final class XdesxWindow {
         int slash=component.indexOf('/'),at=component.lastIndexOf('@');
         return slash<0?"":component.substring(0,slash)+(at>slash?component.substring(at):"");
     }
-    private int effectiveDpi(int desktop) {
-        if (mac()) return desktop;
+    private int effectiveDpi(int desktop) { return mac() ? desktop : appDpi(context,component,desktop); }
+    /** The density of an app's window: the desktop's, or the size the user set for this app. */
+    static int appDpi(android.content.Context context,String component,int desktop) {
         int slash=component.indexOf('/'),profile=component.lastIndexOf('@');
-        if (slash<=0) return desktop;
-        String id=component.substring(0,slash)+(profile>slash?component.substring(profile):"");
+        String id=(slash<0?component:component.substring(0,slash))+(profile>slash?component.substring(profile):"");
         File path=new File(context.getFilesDir(),"xd/config/android-dpi/"+id);
         if (!path.isFile()) return desktop;
         try {

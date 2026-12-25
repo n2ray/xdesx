@@ -1,166 +1,278 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.xdesx.mcplab;
 
-import org.json.JSONObject;
-import org.json.JSONArray;
-import java.io.*;
-import java.net.*;
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.util.UUID;
-import java.util.concurrent.*;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
 
-/** Android-side v1. One authenticated Linux client, one live phone-approved worker.
- * The launcher's private pipes carry pairing data once. Never expose a shell or bind to a LAN. */
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Between the xdesx command in Ubuntu and one Worker, in the shell service. The command signs every request with a key
+ *  that only the app and its Ubuntu have. The app holds the other end of {@code link}: it sends the allowlist and "stop",
+ *  answers what only it can do, and its death ends everything. Never a shell, never on the network. */
 public final class OpenInterface {
-    private final String host, apk, scope;
+    private static final int REQUEST = 64 * 1024, REPLY = 8 * 1024 * 1024;
+    private static final String END = "";
+
     private final byte[] key = new byte[32];
-    private final SecureRandom rng = new SecureRandom();
-    private Process child;
-    private BufferedWriter commands;
-    private BufferedReader pages;
-    private String session;
-    private volatile String fault;
+    private final SecureRandom random = new SecureRandom();
+    private final Runnable taken;
+    private final BlockingQueue<JSONObject> answers = new ArrayBlockingQueue<>(4);
+    private OutputStream app;
+    private int asked;
+    private volatile JSONObject allowed = new JSONObject();
+    private volatile boolean closed;
+
+    /** The running session. {@code fault} says why it ended, for the next command that names it. */
+    private volatile Process worker;
+    private volatile String pkg, fault;
     private volatile boolean restored;
-    private Thread diagnostics;
-    private volatile Socket active;
-    private volatile boolean revoked;
-    private volatile JSONObject approved = new JSONObject();
-    private final ExecutorService reads = Executors.newSingleThreadExecutor();
+    private boolean soundBack = true;
+    private String session = "", ended = "";
+    private BufferedWriter commands;
+    private BlockingQueue<String> pages;
+    private Thread errors;
+    private int display, width, height;
 
-    private OpenInterface(String host, String scope) throws Exception {
-        if (!host.matches("io[.]github[.]n2ray[.]xdesx([.]aipreview)?") ||
-                (scope != null && !validQuery(scope))) throw new IllegalArgumentException();
-        this.host = host;
-        this.scope = scope;
-        Process path = new ProcessBuilder("pm", "path", "--user", "0", host).start();
-        String line = new BufferedReader(new InputStreamReader(path.getInputStream())).readLine();
-        if (path.waitFor() != 0 || line == null || !line.startsWith("package:/data/app/") ||
-                !line.endsWith("/base.apk")) throw new IOException();
-        apk = line.substring(8);
-        rng.nextBytes(key);
+    private OpenInterface(Runnable taken) {
+        this.taken = taken;
+        random.nextBytes(key);
     }
 
-    private static boolean validQuery(String query) {
-        return !query.isBlank() && query.length() <= 64 && !query.matches("(?s).*[\\p{Cc}\\p{Cf}].*");
+    private static JSONObject error(String code) throws Exception { return new JSONObject().put("error", code); }
+
+    // ---- the app's end
+
+    private synchronized void tell(JSONObject line) throws IOException {
+        app.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+        app.flush();
     }
 
-    private static JSONObject error(String code) throws Exception {
-        return new JSONObject().put("error", code);
-    }
-
-    private void start(String app) throws Exception {
-        fault = "SESSION_ENDED";
-        restored = false;
-        ProcessBuilder pb = new ProcessBuilder("app_process", "/", "dev.xdesx.mcplab.Research",
-                app, host);
-        String entry = System.getenv("CLASSPATH");
-        pb.environment().put("CLASSPATH", entry.equals(apk) ? apk : entry + ":" + apk);
-        child = pb.start();
-        commands = new BufferedWriter(new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8));
-        pages = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8));
-        BufferedReader errs = new BufferedReader(new InputStreamReader(child.getErrorStream()));
-        diagnostics = new Thread(() -> {
-            try (BufferedReader stream = errs) {
-                String line;
-                while ((line = stream.readLine()) != null) {
-                    if (line.equals("RESTORED")) restored = true;
-                    if (line.equals("PHONE_DENIED") || line.equals("APP_ALREADY_OPEN") || line.matches("AUDIO_BLOCKED [A-Z_]+"))
-                        fault = line.replace(' ', '_');
-                }
-            } catch (IOException ignored) {}
-        });
-        diagnostics.start();
-        session = UUID.randomUUID().toString().substring(0, 12);
-    }
-
-    private boolean stop() throws Exception {
-        if (child == null) return true;
-        try { commands.close(); } catch (IOException ignored) {}
-        if (!child.waitFor(12, TimeUnit.SECONDS)) {
-            child.destroyForcibly();
-            child.waitFor(2, TimeUnit.SECONDS);
+    private JSONObject ask(String what, JSONObject request) throws Exception {
+        int id = ++asked;
+        answers.clear();
+        tell(request.put("ask", what).put("id", id));
+        for (long end = System.nanoTime() + 15_000_000_000L; ; ) {
+            JSONObject answer = answers.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (answer == null) return error("PHONE_TIMEOUT");
+            if (answer.optInt("id") == id) return answer;
         }
-        diagnostics.join(1000);
-        boolean clean = !child.isAlive() && child.exitValue() == 0 && restored;
-        pages.close();
-        child = null;
-        session = null;
-        return clean;
+    }
+
+    private void heard(JSONObject line) {
+        if (line.has("id")) answers.offer(line);
+        JSONObject apps = line.optJSONObject("apps");
+        if (apps != null) allowed = apps;
+        String running = pkg;
+        if (line.optBoolean("stop")) halt("STOPPED_BY_USER");
+        else if (running != null && !allowed.has(running)) halt("APP_NOT_ALLOWED");
+    }
+
+    /** From any thread, also in the middle of a command. The guard restores the sound when the worker is gone. */
+    private void halt(String why) {
+        fault = why;
+        Process running = worker;
+        if (running != null) running.destroy();
+    }
+
+    // ---- handing the app to a window of the desktop
+
+    private static final class Handoff {
+        final String pkg;
+        final int from;
+        final BlockingQueue<Boolean> done = new ArrayBlockingQueue<>(1);
+        Handoff(String pkg, int from) { this.pkg = pkg; this.from = from; }
+    }
+    private static volatile Handoff handoff;
+
+    /** InjectorService, before it starts an app in a desktop window: the display to take the running one from, or -1. */
+    public static int waiting(String pkg) {
+        Handoff now = handoff;
+        return now != null && now.pkg.equals(pkg) ? now.from : -1;
+    }
+    public static void moved(boolean ok) {
+        Handoff now = handoff;
+        handoff = null;
+        if (now != null) now.done.offer(ok);
+    }
+
+    private JSONObject show() throws Exception {
+        Handoff mine = new Handoff(pkg, display);
+        handoff = mine;
+        try {
+            JSONObject answer = ask("show", new JSONObject().put("app", pkg).put("width", width).put("height", height));
+            if (answer.has("error")) return error(answer.getString("error"));
+            Boolean ok = mine.done.poll(15, TimeUnit.SECONDS);
+            if (!Boolean.TRUE.equals(ok)) return error("SHOW_FAILED");
+        } finally { handoff = null; }
+        stop("shown");
+        return new JSONObject().put("shown", true).put("soundRestored", soundBack);
+    }
+
+    // ---- the session
+
+    private void start(int dpi) throws Exception {
+        restored = false;
+        Process child = new ProcessBuilder("app_process", "/", Worker.class.getName(), pkg, "" + width, "" + height, "" + dpi).start();
+        commands = new BufferedWriter(new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8));
+        BlockingQueue<String> lines = pages = new ArrayBlockingQueue<>(4);
+        BufferedReader out = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8));
+        new Thread(() -> {
+            try { for (String line; (line = out.readLine()) != null; ) lines.put(line); }
+            catch (IOException | InterruptedException gone) { /* END says so */ }
+            lines.offer(END);
+        }, "xdesx-open-pages").start();
+        BufferedReader err = new BufferedReader(new InputStreamReader(child.getErrorStream()));
+        errors = new Thread(() -> {
+            try {
+                for (String line; (line = err.readLine()) != null; ) {
+                    if (line.equals("RESTORED")) restored = true;
+                    if (line.matches("FAULT [A-Z_]+") && "SESSION_ENDED".equals(fault)) fault = line.substring(6);
+                }
+            } catch (IOException gone) { /* the process ended */ }
+            // Also when nobody asked: it crashed, or the user stopped it
+            try { tell(new JSONObject(java.util.Collections.singletonMap("ended", true))); }
+            catch (IOException gone) { /* so did the app */ }
+        }, "xdesx-open-errors");
+        errors.start();
+        session = UUID.randomUUID().toString().substring(0, 8);
+        worker = child;
+        // The user was quicker: halt() had no worker to end yet
+        if (!allowed.has(pkg)) halt("APP_NOT_ALLOWED");
+        else if (closed || !"SESSION_ENDED".equals(fault)) child.destroy();
+    }
+
+    /** Leaves in {@code soundBack} whether the app has its sound back. */
+    private void stop(String how) throws Exception {
+        Process child = worker;
+        if (child == null) return;
+        try {
+            if (how.equals("shown")) commands.write("{\"op\":\"shown\"}\n");
+            commands.close();
+        } catch (IOException gone) { /* it ended by itself */ }
+        if (!child.waitFor(15, TimeUnit.SECONDS)) child.destroyForcibly();
+        errors.join(1000);
+        soundBack = restored || recover();
+        errors.join(1000); // it tells the app "ended", which must not reach it after the next session's start
+        worker = null;
+        pkg = null;
+        ended = session;
+        session = "";
+    }
+
+    private static boolean recover() throws Exception {
+        Process guard = Worker.guard("recover").start();
+        guard.getOutputStream().close();
+        return guard.waitFor(20, TimeUnit.SECONDS) && guard.exitValue() == 0;
+    }
+
+    private JSONObject command(JSONObject request, int seconds) throws Exception {
+        String line = END;
+        try {
+            commands.write(request.toString());
+            commands.newLine();
+            commands.flush();
+            line = pages.poll(seconds, TimeUnit.SECONDS);
+        } catch (IOException gone) { /* as END */ }
+        if (line != null && !line.equals(END)) return new JSONObject(line).put("session", session);
+        if (line == null) halt("TIMEOUT");
+        stop("closed");
+        return error(fault).put("soundRestored", soundBack);
+    }
+
+    private JSONObject open(JSONObject in) throws Exception {
+        String wanted = in.optString("app"), url = in.optString("url");
+        if (!allowed.has(wanted)) return error("APP_NOT_ALLOWED");
+        if (url.length() > 4096 || url.matches("(?s).*[\\p{Cc}\\s].*") || (!url.isEmpty() && !url.matches("[a-zA-Z][a-zA-Z0-9+.-]*:.+")))
+            return error("INVALID_URL");
+        if (worker != null) return error("BUSY").put("session", session).put("app", pkg);
+        fault = "SESSION_ENDED";
+        JSONObject screen = ask("open", new JSONObject().put("app", wanted));
+        if (screen.has("error")) {
+            tell(new JSONObject().put("ended", true)); // an answer that came too late counts as a session there
+            return error(screen.getString("error"));
+        }
+        width = screen.getInt("width");
+        height = screen.getInt("height");
+        pkg = wanted;
+        start(screen.getInt("dpi"));
+        JSONObject view = command(new JSONObject().put("op", "open").put("url", url).put("image", in.optBoolean("image")), 40);
+        display = view.optInt("display", -1);
+        view.remove("display");
+        if (view.remove("taken") != null) taken.run();
+        return view;
     }
 
     private JSONObject dispatch(JSONObject in) throws Exception {
-        if (child != null && !child.isAlive()) stop();
+        if (worker != null && !worker.isAlive()) stop("closed");
         String op = in.optString("op");
-        JSONObject apps = approved;
-        if (op.equals("status")) return new JSONObject().put("api", 1).put("busy", child != null)
-                .put("allowedCount", apps.length()).put("generic", scope == null);
-        if (op.equals("apps")) {
-            String filter = in.optString("filter").toLowerCase(java.util.Locale.ROOT);
-            int offset = Math.max(0, in.optInt("offset", 0)), count = 0;
-            JSONArray items = new JSONArray();
-            for (java.util.Iterator<String> it = apps.keys(); it.hasNext();) {
-                String pkg = it.next(), name = apps.getString(pkg);
-                if (!(pkg + " " + name).toLowerCase(java.util.Locale.ROOT).contains(filter)) continue;
-                if (count++ < offset || items.length() >= 30) continue;
-                items.put(new JSONObject().put("package", pkg).put("name", name)
-                        .put("search", PlatformPackage.hasSearch(pkg)));
-            }
-            return new JSONObject().put("items", items).put("count", count).put("offset", offset);
-        }
-        JSONObject cmd = new JSONObject();
-        boolean opening = op.equals("open");
-        if (opening) {
-            String app;
-            try { app = PlatformPackage.resolve(in.optString("app")); }
-            catch (IllegalArgumentException invalid) { return error("INVALID_PACKAGE"); }
-            String query = in.optString("query");
-            if (!apps.has(app)) return error("APP_NOT_ALLOWED");
-            if ((!query.isEmpty() && (!PlatformPackage.hasSearch(app) || !validQuery(query))) ||
-                    (scope != null && !scope.equals(query))) return error("OUT_OF_SCOPE");
-            if (child != null) return error("BUSY");
-            start(app);
-            cmd.put("op", "search").put("query", query);
-        } else {
-            if (session == null || !session.equals(in.optString("session"))) return error("INVALID_SESSION");
-            if (op.equals("close")) return stop() ? new JSONObject().put("closed", true)
-                    .put("audioRestored", true) : error("CHECK_RECOVERY");
-            if (!op.equals("observe")) {
-                int ref = op.equals("back") ? 1 : in.optInt("ref", -1);
-                String rev = in.optString("rev");
-                if (!op.matches("click|next|prev|back|input") || ref < 1 || ref > 900 ||
-                        !rev.matches("[0-9a-f]{8}-[0-9a-f]{4}")) return error("INVALID_ACTION");
-                if (op.equals("input")) {
-                    String value = in.optString("text");
-                    if (value.length() > 256 || value.matches("(?s).*[\\p{Cc}].*")) return error("INVALID_TEXT");
-                    cmd.put("text", value);
+        switch (op) {
+            case "status":
+                JSONObject status = new JSONObject().put("apps", allowed.length());
+                return worker == null ? status : status.put("session", session).put("app", pkg);
+            case "apps":
+                String filter = in.optString("filter").toLowerCase(Locale.ROOT);
+                JSONArray items = new JSONArray();
+                JSONObject apps = allowed;
+                for (Iterator<String> it = apps.keys(); it.hasNext(); ) {
+                    String name = it.next(), label = apps.getString(name);
+                    if ((name + " " + label).toLowerCase(Locale.ROOT).contains(filter))
+                        items.put(new JSONObject().put("id", name).put("name", label));
                 }
-                cmd.put("ref", ref).put("rev", rev);
-            }
-            cmd.put("op", op);
+                return new JSONObject().put("items", items);
+            case "file":
+                return ask("file", new JSONObject().put("path", in.getString("path")));
+            case "open":
+                return open(in);
         }
-        try {
-            commands.write(cmd.toString());
-            commands.newLine();
-            commands.flush();
-            Future<String> reply = reads.submit(pages::readLine);
-            String line = reply.get(opening ? 60 : 18, TimeUnit.SECONDS);
-            if (line == null || line.length() > 65536) throw new IOException();
-            return new JSONObject(line).put("session", session);
-        } catch (Exception failure) {
-            stop();
-            return error(failure instanceof TimeoutException ? "WORKER_TIMEOUT" : fault);
+        String named = in.optString("session");
+        if (worker == null || !named.equals(session))
+            return named.isEmpty() || !named.equals(ended) ? error("NO_SESSION") : error(fault).put("soundRestored", soundBack);
+        switch (op) {
+            case "close":
+                stop("closed");
+                return new JSONObject().put("closed", true).put("soundRestored", soundBack);
+            case "show":
+                return show();
+            case "see": case "click": case "type": case "key": case "scroll": case "back":
+                return command(in, 25);
+            default:
+                return error("UNKNOWN_COMMAND");
         }
     }
+
+    // ---- the command's end
 
     private byte[] sign(int tag, byte[] challenge, byte[] payload) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(key, "HmacSHA256"));
-        mac.update((byte)tag);
+        mac.update((byte) tag);
         mac.update(challenge);
         return mac.doFinal(payload);
     }
@@ -170,102 +282,67 @@ public final class OpenInterface {
         DataInputStream input = new DataInputStream(client.getInputStream());
         DataOutputStream output = new DataOutputStream(client.getOutputStream());
         byte[] challenge = new byte[64], tag = new byte[32];
-        rng.nextBytes(challenge);
+        random.nextBytes(challenge);
         input.readFully(challenge, 0, 32);
         output.write(challenge, 32, 32);
         output.write(sign(1, challenge, new byte[0]));
         int length = input.readInt();
-        if (length <= 0 || length > 1024) return;
+        if (length <= 0 || length > REQUEST) return;
         byte[] bytes = new byte[length];
         input.readFully(bytes);
         input.readFully(tag);
         if (!MessageDigest.isEqual(tag, sign(2, challenge, bytes))) return;
-        JSONObject request = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-        if (revoked) return;
-        JSONObject result = dispatch(request);
-        if (revoked) return;
+        JSONObject result;
+        try { result = dispatch(new JSONObject(new String(bytes, StandardCharsets.UTF_8))); }
+        catch (org.json.JSONException invalid) { result = error("INVALID_REQUEST"); }
         byte[] reply = result.toString().getBytes(StandardCharsets.UTF_8);
+        if (reply.length > REPLY) reply = error("REPLY_TOO_LARGE").toString().getBytes(StandardCharsets.UTF_8);
         output.writeInt(reply.length);
         output.write(reply);
         output.write(sign(3, challenge, reply));
     }
 
-    /** Built-in shell only. PhoneLink applies the current phone policy for every request. */
-    public static void serveGuest(String host, ParcelFileDescriptor lifetime) {
-        try (ParcelFileDescriptor fd = lifetime;
-             FileInputStream owner = new FileInputStream(fd.getFileDescriptor());
-             FileOutputStream pairing = new FileOutputStream(fd.getFileDescriptor())) {
-            new OpenInterface(host, null).run(owner, pairing);
-        } catch (Exception | LinkageError unavailable) {
-            // The phone detects EOF. Do not log queries, credentials or application content.
+    /** @param taken runs when a session took back the app of a desktop window, which then has to close */
+    public static void serveGuest(ParcelFileDescriptor link, Runnable taken) {
+        try (ParcelFileDescriptor fd = link;
+             FileInputStream in = new FileInputStream(fd.getFileDescriptor());
+             FileOutputStream out = new FileOutputStream(fd.getFileDescriptor())) {
+            new OpenInterface(taken).run(in, out);
+        } catch (Exception | LinkageError failure) {
+            // The app sees the end of the link. No message: it could quote a request.
+            android.util.Log.w("XdesxOpen", "ended: " + failure.getClass().getName());
         }
     }
 
-    private void run(InputStream lifetime, OutputStream pairing) throws Exception {
-        try (ServerSocket listener = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))) {
-            listener.setSoTimeout(1000);
-            long deadline = SystemClock.elapsedRealtime() + 900000;
-            BufferedReader updates = new BufferedReader(new InputStreamReader(lifetime, StandardCharsets.UTF_8));
-            if (scope == null) {
-                String first = updates.readLine();
-                if (first == null) return;
-                approved = new JSONObject(first);
-            } else {
-                // Legacy one-keyword developer bridge. The phone provider still applies its own allowlist.
-                approved = new JSONObject().put(PlatformPackage.XHS, "Xiaohongshu")
-                        .put(PlatformPackage.DOUYIN, "Douyin");
-            }
-            // Only the trusted launcher reads this first line and provisions the guest privately.
-            String config = new JSONObject().put("port", listener.getLocalPort())
-                    .put("key", android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP)).toString();
-            pairing.write((config + "\n").getBytes(StandardCharsets.UTF_8));
-            pairing.flush();
+    private void run(InputStream in, OutputStream out) throws Exception {
+        app = out;
+        BufferedReader lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        try (ServerSocket listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))) {
+            String first = lines.readLine();
+            if (first == null) return;
+            heard(new JSONObject(first));
+            // A worker's guard survives almost anything, a phone that was switched off it does not
+            recover();
+            tell(new JSONObject().put("port", listener.getLocalPort())
+                    .put("key", android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP)));
             Thread owner = new Thread(() -> {
-                try {
-                    if (scope != null) lifetime.read();
-                    else {
-                        String line;
-                        while ((line = updates.readLine()) != null) approved = new JSONObject(line);
-                    }
-                } catch (Exception closed) { /* revoke */ }
-                revoked = true;
+                try { for (String line; (line = lines.readLine()) != null; ) heard(new JSONObject(line)); }
+                catch (Exception gone) { /* the app is gone */ }
+                closed = true;
+                halt("SESSION_ENDED");
                 try { listener.close(); } catch (IOException ignored) {}
-                Socket current = active;
-                if (current != null) try { current.close(); } catch (IOException ignored) {}
-            });
+            }, "xdesx-open-app");
             owner.setDaemon(true);
             owner.start();
-            while (!listener.isClosed() && (scope == null || SystemClock.elapsedRealtime() < deadline)) {
+            while (!closed) {
                 try (Socket client = listener.accept()) {
-                    active = client;
-                    if (!revoked) serve(client);
-                } catch (IOException ignored) {
-                    // An unauthenticated or disconnected client must not terminate another session.
-                } catch (Exception invalid) {
-                    stop();
-                } finally {
-                    active = null;
+                    serve(client);
+                } catch (IOException lost) {
+                    // A client that left or could not sign. The session goes on.
                 }
             }
         } finally {
-            stop();
-            reads.shutdownNow();
-        }
-    }
-
-    public static void main(String[] args) {
-        try {
-            // Read a single length-prefixed scope without buffering the lifetime pipe.
-            DataInputStream input = new DataInputStream(System.in);
-            int length = input.readUnsignedShort();
-            if (length < 1 || length > 256) throw new IOException();
-            byte[] data = new byte[length];
-            input.readFully(data);
-            new OpenInterface(args[0], new String(data, StandardCharsets.UTF_8)).run(System.in, System.out);
-            System.exit(0);
-        } catch (Exception | LinkageError failure) {
-            System.err.println("OPEN_INTERFACE_STOPPED " + failure.getClass().getSimpleName());
-            System.exit(1);
+            try { stop("closed"); } catch (IOException gone) { /* nobody to tell */ }
         }
     }
 }

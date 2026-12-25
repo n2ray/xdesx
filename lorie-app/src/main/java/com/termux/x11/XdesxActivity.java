@@ -1830,9 +1830,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     }
     private boolean openAiRequest() {
         android.content.Intent intent = getIntent();
-        if (!AiTasks.OPEN_TASK.equals(intent.getAction())) return false;
+        if (!OpenPlatform.SHOW.equals(intent.getAction())) return false;
         intent.setAction(null);
-        if (AiTasks.get(this).current() == null || getDisplay() == null || getDisplay().getDisplayId() != 0)
+        if (getDisplay() == null || getDisplay().getDisplayId() != 0)
             return false;
         controls.showPlatform();
         return true;
@@ -2978,6 +2978,32 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         awaitNotificationWindow(pkg,user,intent,external,SystemClock.uptimeMillis()+15000);
         return true;
+    }
+
+    // ---- for OpenPlatform, on the main thread. The static ones take null when there is no desktop.
+
+    /** The X screen's size, null without a desktop. */
+    static int[] desktopSize(XdesxActivity desktop) {
+        if (desktop==null || desktop.external<0 || desktop.xSize==null) return null;
+        String[] size=desktop.xSize.split("x");
+        return new int[]{Integer.parseInt(size[0]),Integer.parseInt(size[1])};
+    }
+    /** Opens a window that takes over the app an agent worked. Null, or why not. */
+    static String showPlatformApp(XdesxActivity desktop,String pkg,int width,int height) {
+        if (desktop==null || desktop.external<0 || desktop.switching || desktop.runtime==null || desktop.injector==null
+                || desktop.isFinishing()) return "DESKTOP_NOT_RUNNING";
+        if (desktop.fullWindow!=null) return "DESKTOP_IS_FULLSCREEN";
+        int user=android.os.Process.myUserHandle().hashCode();
+        // An older window of the app would only be brought forward
+        if (desktop.notificationWindow(pkg,user)!=null) return "WINDOW_ALREADY_OPEN";
+        if (desktop.androidLimitReached()) return "WINDOW_LIMIT";
+        return desktop.runtime.requestAppWindow(pkg,user,width+"x"+height) ? null : "DESKTOP_NOT_RUNNING";
+    }
+    static String openLinuxFile(XdesxActivity desktop,String path) {
+        if (desktop==null || desktop.external<0 || desktop.linux==null) return "DESKTOP_NOT_RUNNING";
+        if (!path.startsWith("/") || path.matches("(?s).*[\\p{Cc}].*")) return "INVALID_PATH";
+        desktop.linux.open(path);
+        return null;
     }
 
     private void awaitNotificationWindow(String pkg,int user,android.app.PendingIntent intent,int desktop,long deadline) {

@@ -1714,6 +1714,7 @@ public class InjectorService extends IInjector.Stub {
 
     private final XdesxWindowRecents windowRecents=new XdesxWindowRecents();
     private final XdesxTaskWatch xdesxTasks=new XdesxTaskWatch(windowRecents);
+    void checkWindowTasks() { xdesxTasks.recheck(); }
     @Override public void watchXdesxWindow(int display,IXdesxWindowListener callback) {
         synchronized (appDisplays) {
             VirtualDisplay d=appDisplays.get(display);
@@ -1942,6 +1943,17 @@ public class InjectorService extends IInjector.Stub {
         synchronized (appDisplays) {
             VirtualDisplay d = appDisplays.get(displayId);
             desktopWindow = d != null && d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX);
+        }
+        if (desktopWindow) {
+            // The window an agent's session asked for: the app goes on in it as it is.
+            String pkg = component.split("/")[0];
+            int from = dev.xdesx.mcplab.OpenInterface.waiting(pkg);
+            if (from >= 0) {
+                boolean ok = TaskMover.moveWindowTask(from, displayId, pkg, -1) >= 0;
+                if (ok) AppDisplay.followWindowOrientation(displayId);
+                dev.xdesx.mcplab.OpenInterface.moved(ok);
+                return ok ? null : "The app could not be moved to the desktop";
+            }
         }
         int launchFlags = desktopWindow
                 ? Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
