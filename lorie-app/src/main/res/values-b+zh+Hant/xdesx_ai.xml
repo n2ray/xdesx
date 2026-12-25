@@ -24,7 +24,7 @@
     <string name="ai_stop">停止操作</string>
     <string name="ai_guide">使用指南</string>
     <string name="ai_cli">命令列</string>
-    <string name="ai_cli_note">在 Ubuntu 終端機執行 xdesx status 檢視狀態，執行 xdesx --help 檢視全部指令。</string>
+    <string name="ai_cli_note">在 Ubuntu 終端機執行 xdesx status 檢視狀態，執行 xdesx -h 檢視全部指令。</string>
     <string name="ai_skill">官方 Skill</string>
     <string name="ai_skill_note">把下方檔案交給你的 Agent，依其方式安裝。\n/usr/local/share/xdesx/SKILL.md</string>
     <string name="ai_remote">外部電腦</string>

@@ -35,7 +35,7 @@ import java.util.concurrent.TimeoutException;
 
 /** One app on one muted screen that nobody sees and that never takes the focus. A process of its own: when it ends for
  *  any reason its screen goes with it, and the sound guard, whose stdin it holds, gives the app its sound back. */
-@android.annotation.TargetApi(37)
+@androidx.annotation.RequiresApi(37)
 public final class Worker {
     /** Ends the session, the code goes to the client. */
     private static final class Fault extends Exception {
@@ -69,20 +69,8 @@ public final class Worker {
         return Class.forName(type + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
     }
 
-    /** The sound guard, session.sh. Also used by OpenInterface to clean up after a crash. */
-    static ProcessBuilder guard(String... args) throws Exception {
-        String paths = System.getenv("CLASSPATH"), script;
-        try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(paths.substring(paths.lastIndexOf(':') + 1))) {
-            script = new String(apk.getInputStream(apk.getEntry("assets/ai/session.sh")).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8);
-        }
-        List<String> all = new java.util.ArrayList<>(List.of("sh", "-c", script, "xdesx-audio"));
-        all.addAll(List.of(args));
-        return new ProcessBuilder(all);
-    }
-
     private void mute() throws Exception {
-        sound = guard("start", pkg).start();
+        sound = OpenInterface.guard("start", pkg).start();
         BufferedReader out = new BufferedReader(new InputStreamReader(sound.getInputStream()));
         String line = out.readLine();
         if (!"MUTED".equals(line)) throw new Fault(line == null || !line.matches("[A-Z_]+") ? "SOUND_FAILED" : line);

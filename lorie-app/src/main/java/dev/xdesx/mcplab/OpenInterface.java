@@ -186,8 +186,22 @@ public final class OpenInterface {
         session = "";
     }
 
+    /** The sound guard, session.sh. The worker holds one, and one cleans up after a crash. */
+    static ProcessBuilder guard(String... args) throws Exception {
+        String paths = System.getenv("CLASSPATH");
+        byte[] script;
+        try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(paths.substring(paths.lastIndexOf(':') + 1))) {
+            java.util.zip.ZipEntry entry = apk.getEntry("assets/ai/session.sh");
+            script = new byte[(int) entry.getSize()];
+            new DataInputStream(apk.getInputStream(entry)).readFully(script);
+        }
+        java.util.List<String> all = new java.util.ArrayList<>(java.util.List.of("sh", "-c", new String(script, StandardCharsets.UTF_8), "xdesx-audio"));
+        all.addAll(java.util.List.of(args));
+        return new ProcessBuilder(all);
+    }
+
     private static boolean recover() throws Exception {
-        Process guard = Worker.guard("recover").start();
+        Process guard = guard("recover").start();
         guard.getOutputStream().close();
         return guard.waitFor(20, TimeUnit.SECONDS) && guard.exitValue() == 0;
     }
