@@ -36,6 +36,11 @@ Where this is not enough, and the survey says so: there is one uid, so nothing d
 "a program the browser started"; a real per-app boundary needs a network namespace, which is what Burrow pretends at
 (`unshare(CLONE_NEWNET)` is acknowledged, not made). That stays a "later" item.
 
+The open platform (1.3.0) is the one service that is meant for the guest. It listens on `127.0.0.1` on a random port, only
+while its switch is on and the shell service runs, and answers nobody who cannot sign with the key that xdesx puts into the
+guest's `~/.config/xdesx/open-v1.json`. It takes a fixed set of commands, never a shell line. The three ports above stay
+closed. [What it opens and what it does not protect](security.md#the-open-platform)
+
 ## Decision 2: SSH listens on the loopback unless the LAN switch says otherwise, and checks ownership
 
 - Bind policy: `127.0.0.1` and `::1` only, unless the user turns on **Allow from the local network**; then `0.0.0.0`

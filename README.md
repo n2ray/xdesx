@@ -19,6 +19,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 - **Display** The built-in screen, a wired external display, a compatible wireless receiver, or a browser on an iPad or computer. Each screen remembers its own resolution, scaling, and frame rate cap.
 - **Desktop** Add Android widgets from the X menu. Each external display and each phone orientation keeps its own layout.
 - **Input** Touch the desktop directly, use the phone as a touchpad, or connect a mouse and keyboard. Tap the keyboard icon to type in the active app. An authorized browser can also control the desktop. Copy and paste text between Android and Linux.
+- **Open platform** Requires Android 14 or later. An agent in Ubuntu can work the Android apps you allow with the `xdesx` command. The app runs on a hidden, muted screen, leaves your keyboard and focus alone, and can move to the desktop when you want to take over. Off by default. [How to use it](MANUAL.md#6-let-an-agent-work-android-apps)
 - **Audio and video** Linux apps can use the phone's microphone and camera. Chrome, Firefox, and others can use the hardware decoder through VA-API.
 
 ## Quick start
@@ -37,6 +38,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 - **Back up first.** Resetting or deleting Ubuntu erases the Linux home directory. Back up important files outside Ubuntu.
 - **Install only trusted software.** Ubuntu programs share the same Android UID, X11 display, and clipboard. Some sandbox protections in Chromium and Firefox are disabled. [Security and privacy](docs/security.md)
+- **Run only agents you trust.** The open platform's list of allowed apps prevents mistakes. It does not stop malicious programs. What an agent reads on a page may be sent to the model service it uses. [Limits of the open platform](docs/security.md#the-open-platform)
 - **The wireless receiver and the browser display are not encrypted.** The browser display has no pairing code either. Use them on your own network and turn them off when you are done.
 - **Hardware support varies.** GPU acceleration targets Snapdragon devices with Adreno graphics. Decoding depends on the device, codec and app. Video may drop frames at startup on the Qualcomm driver. Heavy WebGL workloads can heat up the phone.
 - Some Qt apps need fcitx5 for Chinese input. Compatibility with Steam and individual games varies.

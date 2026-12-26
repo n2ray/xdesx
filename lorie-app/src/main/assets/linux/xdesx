@@ -186,10 +186,14 @@ def save_picture(result):
     return result
 
 
+def point(text):
+    x, y = text.split(",")
+    return [int(x), int(y)]
+
+
 def target(text):
     """REF, or X,Y on the picture"""
-    x, comma, y = text.partition(",")
-    return {"x": int(x), "y": int(y)} if comma else {"ref": int(x)}
+    return {"points": [point(text)]} if "," in text else {"ref": int(text)}
 
 
 def command(argv):
@@ -221,6 +225,10 @@ def command(argv):
     p = add("click", "tap a control, or a point of the picture", "session")
     p.add_argument("target", type=target, metavar="REF|X,Y")
     p.add_argument("--hold", action="store_true", help="a long press")
+    p = add("drag", "move a finger from one point of the picture to another, or on through more", "session")
+    p.add_argument("start", type=point, metavar="X,Y")
+    p.add_argument("path", type=point, metavar="X,Y", nargs="+")
+    p.add_argument("--hold", action="store_true", help="a long press first, to pick up what lies there")
     p = add("type", "replace the text of a field", "session")
     p.add_argument("ref", type=int)
     p.add_argument("text", help="- reads it from standard input")
@@ -246,6 +254,8 @@ def main(argv):
         request["file"] = share(request["file"])
     if op == "click":
         request.update(request.pop("target"))
+    if op == "drag":
+        request["points"] = [request.pop("start"), *request.pop("path")]
     if op == "type" and request["text"] == "-":
         request["text"] = sys.stdin.read()
     return save_picture(android(request))

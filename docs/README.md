@@ -7,6 +7,7 @@
 | 配对接收器 | [接收端说明](../receiver/README.md#中文) | [Receiver guide](../receiver/README.md#english) |
 | 使用内置 Ubuntu | [安装软件、文件、备份与 SSH](../MANUAL.zh-CN.md#4-在手机上运行-ubuntu-软件) | [Software, storage and SSH](../MANUAL.md#4-run-ubuntu-software-on-the-phone) |
 | 连接 Mac | [高性能屏幕共享](../MANUAL.zh-CN.md#5-在窗口中控制-mac) | [High Performance Screen Sharing](../MANUAL.md#5-control-a-mac-in-a-window) |
+| 让 Agent 操作 Android 应用 | [开放平台](../MANUAL.zh-CN.md#6-让-agent-操作-android-应用) · [命令与组成](../tools/xdesx/cli/README.md) | [Open platform](../MANUAL.md#6-let-an-agent-work-android-apps) |
 | 排查问题 | [已知问题](../COMPATIBILITY.md) · [安全说明](security.md) | [Known issues](../COMPATIBILITY.md) · [Security](security.md) |
 
 ## 开发资料 · Engineering

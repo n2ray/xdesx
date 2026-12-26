@@ -24,6 +24,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - 内容要过一会儿才出现时（搜索、上传、加载），给 `open`、`see`、`click` 或 `key` 加 `--wait "文字"`，出现后才返回，不要反复 `see`。可以写多个，出现任何一个就返回，例如 `--wait 成功 --wait 失败`。选操作前页面上没有的文字，否则会立刻返回。15 秒没出现时返回 `TEXT_NOT_SEEN` 和当前页面，操作本身已经做了，不要重做，看页面决定继续等还是换做法。
 - `scroll SESSION [编号]` 向后翻页，加 `--prev` 向前翻，不写编号就翻最大的列表，`END` 表示到头。`back SESSION` 返回。
 - 页面没有可用控件（画布、游戏、网页图形）时，用 `see SESSION --image` 取截图，看图后用 `click SESSION X,Y` 按图上的像素点击。平时优先用编号，又快又准。
+- `drag SESSION X,Y X,Y` 按住从一点拖到另一点，用于滑块、地图和画布，坐标取自截图。可以接着写更多点（最多 50 个），手指依次经过，中间不抬起。加 `--hold` 先长按再拖，用于给列表或图标排序。滑块的位置常常不在 rows 里，拖完用 `see SESSION --image` 核对。普通列表翻页仍用 `scroll`。
 - 一次只有一个会话，断开 SSH 也会保留。`BUSY` 会给出现有会话编号：是自己留下的就接着用或 close，不确定就问用户。
 - 用户要接着用这个应用时用 `show SESSION`，应用原样移到 xdesx 桌面并恢复声音，会话随之结束。
 - `show 文件` 在桌面上打开 Linux 文件，`show 名称.desktop` 打开已装的 Linux 应用（名称取自 `apps` 的 id）。返回 `shown` 是已打开；返回 `waiting` 是用户正在使用桌面，没有打断：手机上有一条通知，用户点了才打开。告诉用户一声，不要重复 `show`。

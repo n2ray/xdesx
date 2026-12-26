@@ -5,7 +5,8 @@
 
 xdesx's container runtime is not a security boundary — no more than proot, which it replaces. What
 holds is Android: the app runs as its own uid under `untrusted_app`, so a Linux program cannot reach
-the app's data, other apps, or the rest of the phone. Inside that border there is one uid, one X
+the app's data, other apps, or the rest of the phone. The one door you can open is the
+[open platform](#the-open-platform). Inside that border there is one uid, one X
 display and one clipboard for every program you install. Treat the desktop like a laptop where every
 program runs as the same account with everything mounted: install what you would run there.
 
@@ -42,6 +43,27 @@ program runs as the same account with everything mounted: install what you would
 - **Untrusted pages belong in Android Chrome.** A drive-by in a Linux browser escapes only to the
   guest — from where it reads your session, your files and your logins.
 
+### The open platform
+
+The open platform (Android 14 and later) lets programs in the desktop work Android apps through xdesx's shell
+service. It is off until you turn it on under **More → Open platform**.
+
+- **What it opens.** Any program in the desktop, and anyone logged in to it over SSH, can read the pages of an
+  allowed app, take pictures of its screen, tap and type in it, with the accounts you are signed in to there. xdesx
+  does not ask again for each step. Leave out apps whose misuse would hurt, such as banking and payment.
+- **What the list is.** It prevents mistakes, it is not a wall against a malicious program. Android's side checks
+  it for every session, but all programs in the desktop share one identity, and a program that has got hold of
+  ADB on this phone does not need xdesx at all.
+- **Where the content goes.** xdesx sends nothing anywhere. The agent gets the text and pictures of the page and
+  may pass them on to the model service it uses. Text on a page can also try to give the agent orders.
+- **How it is guarded.** The service listens on `127.0.0.1` on a random port. Requests and answers are signed with
+  HMAC-SHA256, not encrypted. The key is new for each connection and sits in `~/.config/xdesx/open-v1.json`, which every
+  program in the desktop can read. Do not forward the port.
+- **What stays behind.** The last picture of each session stays in `~/.cache/xdesx` until you delete it. A file given to
+  an app with `open --file` stays in `/mnt/xdesx`, and the app may read that one file until the phone restarts.
+- **Stopping it.** **Stop working** in the notification ends the session. Taking an app off the list ends work
+  in it. The switch ends everything.
+
 ### Android widgets on shared screens
 
 Android may ask you to authorize or configure a provider on your phone. A widget becomes part of the visible desktop. Anyone viewing that display or a wireless stream can see the contents it renders, including messages and appointments. Check the layout on the screen you intend to share. Switch back to that screen to remove a sensitive widget.
@@ -55,7 +77,8 @@ Android may ask you to authorize or configure a provider on your phone. A widget
 4. Use the browser display on your own network or Tailscale, not on a public Wi-Fi, and turn it off when
    you are done. Allow only your own browsers to work the desktop.
 5. Grant storage when you need it; a session without it has no access to the phone's files.
-6. Watch what a program does: the app's log, and `/tmp` in the guest, are where its output and its
+6. Allow only the apps an agent needs, run only agents you trust, and turn the open platform off when you do not use it.
+7. Watch what a program does: the app's log, and `/tmp` in the guest, are where its output and its
    errors land.
 
 ## What is not there yet
@@ -77,8 +100,8 @@ See the [xdesx reporting instructions](../SECURITY.md). Public reports must omit
 <p align="center"><b>Android 守着这台手机。Linux 桌面里只有一个用户，桌面里的程序彼此信任。</b></p>
 
 xdesx 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
-uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他应用和手机的其他部分。在这个边界
-里面，你装的每个程序共用一个 uid、一个 X 显示、一个剪贴板。把它当成一台"每个程序都以同一个账号
+uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他应用和手机的其他部分。唯一可以由你打开的口子是
+[开放平台](#开放平台)。在这个边界里面，你装的每个程序共用一个 uid、一个 X 显示、一个剪贴板。把它当成一台"每个程序都以同一个账号
 运行、什么盘都挂着"的笔记本：只装你在那种机器上愿意跑的东西。
 
 ## 边界在哪里
@@ -110,6 +133,23 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 - **不可信的网页留给 Android 版 Chrome。** Linux 浏览器里的恶意页面最多逃到客人里——而客人里有你
   的会话、文件和登录。
 
+### 开放平台
+
+开放平台（Android 14 及以上）让桌面里的程序通过 xdesx 的 shell 服务操作 Android 应用。它默认关闭，由你在
+「更多 → 开放平台」打开。
+
+- **打开了什么。** 桌面里的任何程序，以及通过 SSH 登录的人，都能读取白名单内应用的页面、截取它的画面、点击和
+  输入，用的是你在应用里登录的账号。xdesx 不会逐次询问。银行、支付这类误操作后果严重的应用不要加入。
+- **白名单是什么。** 它防止误操作，不是挡住恶意程序的墙。Android 一侧每次会话都会检查白名单，但桌面里的程序
+  共用一个身份，而已经拿到这台手机 ADB 权限的程序根本不需要经过 xdesx。
+- **内容去了哪里。** xdesx 不会把内容发往任何地方。Agent 会拿到页面的文字和截图，并可能发给它使用的模型服务。
+  页面上的文字也可能试图给 Agent 下指令。
+- **怎么保护的。** 服务只监听 `127.0.0.1` 的随机端口。请求和应答用 HMAC-SHA256 签名，没有加密。密钥每次接通时
+  重新生成，放在 `~/.config/xdesx/open-v1.json`，桌面里的程序都能读到。不要转发这个端口。
+- **会留下什么。** 每个会话的最后一张截图留在 `~/.cache/xdesx`，需要自己删除。用 `open --file` 交给应用的文件
+  会留在 `/mnt/xdesx`，在手机重启之前，应用可以读取这一个文件。
+- **怎么停下。** 点通知里的「停止操作」会结束会话。把应用移出白名单会停止对它的操作。关闭开关会停止全部操作。
+
 ### 共享屏幕上的 Android 小组件
 
 添加组件时，Android 可能要求在手机上授权或配置。小组件会随桌面显示，外屏旁观者和无线显示的观看者都可能看到组件中的邮件、日程等内容。共享前请检查目标屏幕的布局。移除敏感组件时需切回相应屏幕。
@@ -121,7 +161,8 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 3. 不可信的链接用 Android 版 Chrome 打开，别用 Linux 里的浏览器。
 4. 网页显示只在自己的网络或 Tailscale 里用，别在公共 Wi-Fi 上开，用完关掉。只允许自己的浏览器操作桌面。
 5. 需要时才授权存储；没有授权就没有对手机文件的访问。
-6. 看程序在做什么：应用的日志和客人里的 `/tmp` 是它输出和报错落地的地方。
+6. 白名单只加 Agent 需要的应用，只运行信任的 Agent，不用时关闭开放平台。
+7. 看程序在做什么：应用的日志和客人里的 `/tmp` 是它输出和报错落地的地方。
 
 ## 还没有的
 

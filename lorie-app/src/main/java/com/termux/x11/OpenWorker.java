@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -234,15 +235,31 @@ public final class OpenWorker {
             injector.send(new KeyEvent(now, now + action, action, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), id);
     }
 
-    private void tap(int x, int y, boolean hold) throws Exception {
-        long now = SystemClock.uptimeMillis();
-        for (int action = 0; action < 2; action++) {
-            MotionEvent e = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0);
-            e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            injector.send(e, id);
-            e.recycle();
-            Thread.sleep(hold && action == 0 ? 1000 : 50); // longer than Android's own long press
+    private void touch(long down, int action, float x, float y, int pause) throws Exception {
+        MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        injector.send(e, id);
+        e.recycle();
+        Thread.sleep(pause);
+    }
+
+    /** One finger: a tap at a single point, a drag along several. Null when done, or why not. */
+    private String touch(JSONArray points, boolean hold) throws Exception {
+        if (points.length() > 50) return "TOO_MANY_POINTS"; // 10 s, the client waits for 40
+        for (int i = 0; i < points.length(); i++) {
+            int x = points.getJSONArray(i).getInt(0), y = points.getJSONArray(i).getInt(1);
+            if (x < 0 || y < 0 || x >= sink.getWidth() || y >= sink.getHeight()) return "OUTSIDE";
         }
+        long down = SystemClock.uptimeMillis();
+        float x = points.getJSONArray(0).getInt(0), y = points.getJSONArray(0).getInt(1);
+        touch(down, MotionEvent.ACTION_DOWN, x, y, hold ? 1000 : 50); // longer than Android's own long press
+        for (int i = 1; i < points.length(); i++) {
+            float dx = (points.getJSONArray(i).getInt(0) - x) / 20, dy = (points.getJSONArray(i).getInt(1) - y) / 20;
+            for (int step = 0; step < 20; step++) touch(down, MotionEvent.ACTION_MOVE, x += dx, y += dy, 10);
+        }
+        if (points.length() > 1) Thread.sleep(100); // let go at rest, or a list or map flies on
+        touch(down, MotionEvent.ACTION_UP, x, y, 50);
+        return null;
     }
 
     private static int keyCode(String name) {
@@ -275,12 +292,7 @@ public final class OpenWorker {
             key(code);
             return null;
         }
-        if (op.equals("click") && in.has("x")) {
-            int x = in.getInt("x"), y = in.getInt("y");
-            if (x < 0 || y < 0 || x >= sink.getWidth() || y >= sink.getHeight()) return "OUTSIDE";
-            tap(x, y, hold);
-            return null;
-        }
+        if (in.has("points")) return touch(in.getJSONArray("points"), hold);
         AppPage now = new AppPage(root, refs);
         AppPage.Row row;
         if (in.has("ref")) {
@@ -323,7 +335,7 @@ public final class OpenWorker {
     }
 
     /** Until one of the words is on the page. False when none came, or another app is in front. */
-    private boolean await(org.json.JSONArray words) throws Exception {
+    private boolean await(JSONArray words) throws Exception {
         for (long end = SystemClock.uptimeMillis() + 15000; ; Thread.sleep(300)) {
             AccessibilityNodeInfo root = root();
             if (root != null) {
@@ -339,7 +351,7 @@ public final class OpenWorker {
         boolean look = op.equals("see");
         String refused = look || op.equals("open") ? null : act(op, in);
         if (!look) settle();
-        org.json.JSONArray words = in.optJSONArray("wait");
+        JSONArray words = in.optJSONArray("wait");
         if (refused == null && words != null && !await(words)) refused = "TEXT_NOT_SEEN";
         JSONObject view = see(in.optBoolean("all"));
         if (refused != null && !view.has("error")) view.put("error", refused);

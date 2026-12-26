@@ -144,7 +144,46 @@ Install only software you trust. Linux programs share a user account, display an
 
 ![Mac Screen Sharing setup instructions and Add a Mac button before connecting](docs/img/xdesx-mac.png)
 
-## 6. Troubleshooting
+## 6. Let an agent work Android apps
+
+The **open platform** lets an AI agent or a script in Ubuntu work the Android apps you choose. The app runs on a hidden, muted screen while you go on using the phone, the desktop on the phone or an external display. Accounts you are signed in to in the app are ready to use.
+
+**What you need.** Android 14 or later, the built-in Ubuntu, and xdesx activated through **wireless debugging**. It does not work yet with Shizuku alone. Bring your own agent: install it in the built-in Ubuntu, or run it on another computer that logs in to the built-in Ubuntu over SSH.
+
+1. On the phone, open **More → Open platform** and turn on **Enable open platform**. It is connected once the status says **Ready**.
+2. Tap **Allowed apps** and add the apps an agent may work. While the list is empty, an agent can work no Android app.
+3. Run `xdesx status` in an Ubuntu terminal. An answer like `{"apps":1}` means it works. The number counts the allowed apps.
+4. Give your agent the file `/usr/local/share/xdesx/SKILL.md` and tell it what to do. For example: “Read this file, then work out 17×23 in the calculator.”
+
+A notification on the phone shows when an agent is working. Tap **Stop working** there or in **More → Open platform** to end it at once. If you open the app yourself, the agent steps back and you get the app and its sound.
+
+**Taking over.** An agent can move the app as it is into a window on the xdesx desktop, or open a finished Linux file there. Start the xdesx desktop first. If a file is ready while you are using the desktop, xdesx sends a notification and opens the file only when you tap it.
+
+You can also use the command yourself.
+
+```sh
+xdesx apps calculator                   # find an allowed app
+xdesx open com.example.app              # open it, returns a session and the page
+xdesx click SESSION 12                  # tap control 12
+xdesx show SESSION                      # move it to the desktop for you
+xdesx close SESSION                     # end the session and close the app
+
+xdesx open com.example.app --file report.pdf   # share a Linux file into the app, in a new session
+```
+
+`xdesx --help` lists all commands.
+
+**Current limits**
+
+- One app at a time, and only apps of the phone's main user. Apps that share the system's identity, such as Android Settings, cannot be muted on their own and are not supported.
+- An agent can tap, long-press, type, scroll lists and drag along a path, for sliders and maps. Gestures with several fingers, such as pinch to zoom, are not supported. Games that need quick reactions are not a good fit.
+- An app that you are using or that is playing sound is left alone.
+- On some phones the app pauses when the screen goes off. The agent is told, and can go on when the screen is back on.
+- Sign-ins, verification codes and system permission dialogs are for you to handle.
+
+Turning the switch off stops work in progress and keeps the list. Read [the open platform's security notes](docs/security.md#the-open-platform) before you turn it on.
+
+## 7. Troubleshooting
 
 | Symptom | Check first |
 | --- | --- |
@@ -159,6 +198,9 @@ Install only software you trust. Linux programs share a user account, display an
 | A browser cannot open the address | Check the switch in **More → Wireless display** and that both devices are on the same network or Tailscale. A router's guest network may keep devices apart. |
 | The receiver is missing | Keep the receiver open. Check that the network allows devices to reach one another and try **Enter address**. |
 | Mac login fails | Check the Mac model, macOS version, allowed account and existing High Performance sessions. |
+| The open platform stays on **Connecting** | Check that the built-in Ubuntu is installed, and check the wireless debugging service under **More → Connection & Permissions**. It cannot connect with Shizuku alone. |
+| `xdesx` answers `ANDROID_OFFLINE` or `PLATFORM_OFF` | Open xdesx once and check that **More → Open platform** is on and says **Ready**. |
+| An app has no sound after a session | Turn the switch in **More → Open platform** off and on again and wait for **Ready**. When xdesx connects, it undoes a mute that was left behind. |
 | A Linux file dialog fails to open | See the [file chooser and graphics workarounds](COMPATIBILITY.md) before considering a reset. |
 
 [Report a problem](https://github.com/n2ray/xdesx/issues/new/choose) with the phone model, Android and xdesx versions, display connection, affected app and steps to reproduce. Include the receiver or macOS version where relevant. Remove passwords, pairing codes, keys and private content from screenshots and logs.

@@ -299,7 +299,7 @@ final class OpenInterface {
                 return new JSONObject().put("closed", true).put("soundRestored", soundBack);
             case "show":
                 return show();
-            case "see": case "click": case "type": case "key": case "scroll": case "back":
+            case "see": case "click": case "drag": case "type": case "key": case "scroll": case "back":
                 return command(in, 40);
             default:
                 return error("UNKNOWN_COMMAND");
