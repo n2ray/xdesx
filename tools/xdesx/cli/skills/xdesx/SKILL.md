@@ -23,7 +23,9 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `scroll SESSION [编号] [next|prev]` 翻页，不写编号就翻最大的列表，`END` 表示到头。`back SESSION` 返回。
 - 页面没有可用控件（画布、游戏、网页图形）时，用 `see SESSION --image` 取截图，看图后用 `click SESSION X,Y` 按图上的像素点击。平时优先用编号，又快又准。
 - 一次只有一个会话，断开 SSH 也会保留。`BUSY` 会给出现有会话编号：是自己留下的就接着用或 close，不确定就问用户。
-- 用户要接着用这个应用时用 `show SESSION`，应用原样移到 xdesx 桌面并恢复声音，会话随之结束。`show 文件` 在桌面上打开 Linux 文件，`share 文件` 把文件复制到安卓能选取的 /mnt/xdesx。
+- 用户要接着用这个应用时用 `show SESSION`，应用原样移到 xdesx 桌面并恢复声音，会话随之结束。`share 文件` 把文件复制到安卓能选取的 /mnt/xdesx。
+- `show 文件` 在桌面上打开 Linux 文件。返回 `shown` 是已打开；返回 `waiting` 是用户正在使用桌面，没有打断：手机上有一条通知，用户点了才打开。告诉用户一声，不要重复 `show`。
+- 改写用户可能开着的 Linux 文件之前，先请用户保存，否则编辑器会在用户打字时弹出「文件已被修改」。
 - 做完必须 `close` 或 `show`。`soundRestored` 为 false 时告诉用户该应用可能仍是静音。
 
 ## 遇到错误
@@ -32,6 +34,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `APP_IN_USE`：用户正在用这个应用。`APP_PLAYING`：它正在播放。告诉用户，等用户处理。
 - `APP_UNSUPPORTED`：系统设置这类与系统共用身份的应用无法单独静音，不支持。`SOUND_BUSY`：另一处静音还没结束，稍后再试一次。
 - `TAKEN_BY_USER`：用户自己打开了这个应用，会话已结束，声音已恢复。不要再打开，告诉用户做到哪一步，等用户说可以继续。
+- `USER_TYPING`：用户正在使用桌面，而 xdesx 的通知被关闭，文件没有打开。告诉用户文件在哪里。
 - `STOPPED_BY_USER`：用户按了停止。不要重新打开，除非用户再次要求。
 - `PAGE_CHANGED`：目标已经变了，看返回的新页面再决定，不要盲目重试。
 - `OTHER_APP`：前面是系统弹窗或另一个应用，可用 `back` 离开；需要授权或登录时交给用户。

@@ -280,8 +280,11 @@ public final class OpenInterface {
                 }
                 return new JSONObject().put("items", items);
             case "file":
+                long before = showing;
                 showing = SystemClock.uptimeMillis() + 10_000;
-                return ask("file", new JSONObject().put("path", in.getString("path")));
+                JSONObject file = ask("file", new JSONObject().put("path", in.getString("path")).put("quiet", !elsewhere.getAsBoolean()));
+                if (file.has("waiting") || file.has("error")) showing = before; // no window comes now
+                return file;
             case "open":
                 return open(in);
         }

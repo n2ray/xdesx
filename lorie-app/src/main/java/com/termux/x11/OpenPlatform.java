@@ -63,8 +63,8 @@ final class OpenPlatform {
     }
 
     static final String SHOW = "com.termux.x11.OPEN_PLATFORM";
-    private static final String STOP = "com.termux.x11.STOP_PLATFORM_SESSION", CHANNEL = "ai_tasks";
-    private static final int NOTICE = 13001, RETRY_MS = 5000;
+    private static final String STOP = "com.termux.x11.STOP_PLATFORM_SESSION", CHANNEL = "ai_tasks", FILES = "ai_files";
+    private static final int NOTICE = 13001, FILE_NOTICE = 13002, RETRY_MS = 5000;
 
     private final Application app;
     private final SharedPreferences choices;
@@ -307,7 +307,10 @@ final class OpenPlatform {
                             asked.optInt("width"), asked.optInt("height"), asked.optBoolean("quiet")));
                     break;
                 case "file":
-                    failure = onDesktop(desktop -> XdesxActivity.openLinuxFile(desktop, asked.optString("path")));
+                    String path = asked.optString("path");
+                    failure = onDesktop(desktop -> XdesxActivity.openLinuxFile(desktop, path, asked.optBoolean("quiet")));
+                    if (XdesxActivity.USER_TYPING.equals(failure) && offer(path))
+                        return new JSONObject().put("ok", true).put("waiting", true);
                     break;
             }
         } catch (Exception e) {
@@ -326,15 +329,19 @@ final class OpenPlatform {
         int dpi = XdesxWindow.appDpi(app, pkg, Math.round(160 * ((XdesxApp) app).desktopScale() / 100f));
         int width = Math.round(420 * dpi / 160f), height = Math.round(800 * dpi / 160f);
         int[] desk = onDesktop(XdesxActivity::desktopSize);
-        if (desk != null) {
-            width = Math.min(width, desk[0] * 9 / 10);
-            height = Math.min(height, desk[1] * 8 / 10);
+        int[] kept = onDesktop(desktop -> XdesxActivity.keptSize(desktop, pkg));
+        if (kept != null) { // the window will get this size, and some apps start over when theirs changes
+            width = kept[0];
+            height = kept[1];
+        } else if (desk != null) {
+            width = Math.min(width, desk[0] * 9 / 10) & ~1;
+            height = Math.min(height, desk[1] * 8 / 10) & ~1;
         }
         synchronized (this) {
             current = catalog.get(pkg);
         }
         changed();
-        return new JSONObject().put("width", width & ~1).put("height", height & ~1).put("dpi", dpi);
+        return new JSONObject().put("width", width).put("height", height).put("dpi", dpi);
     }
 
     private interface OnDesktop<T> { T run(XdesxActivity desktop) throws Exception; }
@@ -344,6 +351,52 @@ final class OpenPlatform {
         FutureTask<T> task = new FutureTask<>(() -> what.run(((XdesxApp) app).desktopController));
         ui.post(task);
         return task.get(10, TimeUnit.SECONDS);
+    }
+
+    // ---- files for a user who is typing: many editors open one as a tab of the window in use, so the user says when
+
+    static final String OPEN = "com.termux.x11.OPEN_PLATFORM_FILES";
+    private final Set<String> waiting = new java.util.LinkedHashSet<>();
+
+    private synchronized boolean offer(String path) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(FILES, app.getString(R.string.ai_file_title),
+                NotificationManager.IMPORTANCE_HIGH);
+        channel.setSound(null, null);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+        manager.createNotificationChannel(channel);
+        if (!manager.areNotificationsEnabled()
+                || manager.getNotificationChannel(FILES).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+        if (java.util.Arrays.stream(manager.getActiveNotifications()).noneMatch(shown -> shown.getId() == FILE_NOTICE))
+            waiting.clear(); // the user swiped it away
+        waiting.add(path);
+        List<String> names = new ArrayList<>();
+        for (String file : waiting) names.add(file.substring(file.lastIndexOf('/') + 1));
+        // Without the paths: other apps can send this intent too
+        PendingIntent open = PendingIntent.getActivity(app, FILE_NOTICE, new Intent(app, XdesxActivity.class).setAction(OPEN),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            manager.notify(FILE_NOTICE, new Notification.Builder(app, FILES)
+                    .setSmallIcon(R.drawable.xdesx_notification)
+                    .setContentTitle(app.getString(R.string.ai_file_title))
+                    .setContentText(app.getString(R.string.ai_file_open, String.join(", ", names)))
+                    .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_SECRET).build());
+            return true;
+        } catch (SecurityException refused) {
+            waiting.remove(path);
+            return false;
+        }
+    }
+
+    /** The notification was tapped. On the main thread. */
+    void openWaiting(XdesxActivity desktop) {
+        List<String> files;
+        synchronized (this) {
+            files = new ArrayList<>(waiting);
+            waiting.clear();
+        }
+        for (String path : files) // the desktop may have ended meanwhile: the tap starts it, and the next one opens the file
+            if (XdesxActivity.openLinuxFile(desktop, path, false) != null) offer(path);
     }
 
     // ---- the notification while an agent works

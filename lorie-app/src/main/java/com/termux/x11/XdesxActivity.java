@@ -1830,6 +1830,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     }
     private boolean openAiRequest() {
         android.content.Intent intent = getIntent();
+        if (OpenPlatform.OPEN.equals(intent.getAction())) {
+            intent.setAction(null);
+            OpenPlatform.get(this).openWaiting(this);
+        }
         if (!OpenPlatform.SHOW.equals(intent.getAction())) return false;
         intent.setAction(null);
         if (getDisplay() == null || getDisplay().getDisplayId() != 0)
@@ -2994,14 +2998,55 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 || desktop.isFinishing()) return "DESKTOP_NOT_RUNNING";
         if (desktop.fullWindow!=null) return "DESKTOP_IS_FULLSCREEN";
         int user=android.os.Process.myUserHandle().hashCode();
+        desktop.agentPackage=pkg;
+        desktop.agentShown=SystemClock.uptimeMillis();
         // An older window of the app would only be brought forward
         if (desktop.notificationWindow(pkg,user)!=null) return "WINDOW_ALREADY_OPEN";
         if (desktop.androidLimitReached()) return "WINDOW_LIMIT";
         return desktop.runtime.requestAppWindow(pkg,user,width+"x"+height,quiet) ? null : "DESKTOP_NOT_RUNNING";
     }
-    static String openLinuxFile(XdesxActivity desktop,String path) {
+    /** The size the desktop keeps for an app's window, without its title bar: panel-layout.h writes it, wm/frame.h applies it. */
+    static int[] keptSize(XdesxActivity desktop,String pkg) {
+        int[] screen=desktopSize(desktop);
+        if (screen==null || !desktop.panel.remember) return null;
+        try {
+            StringBuilder name=new StringBuilder();
+            for (byte b:java.security.MessageDigest.getInstance("SHA-256").digest(pkg.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                name.append(String.format(java.util.Locale.ROOT,"%02x",b));
+            File file=new File(desktop.getFilesDir(),"xd/config/layout/"+desktop.panel.layoutKey+"/"+name);
+            if (!file.isFile()) return null;
+            String[] saved=new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.US_ASCII).trim().split(" ");
+            // The X server's modes are multiples of 8 wide. The panel is on top.
+            int scale=desktop.panel.scale, title=(32*scale+50)/100, width=screen[0]&~7, height=screen[1]-(42*Math.max(100,scale)+50)/100;
+            if (!saved[4].equals("1")) { // not maximized
+                width=Math.min(width,Integer.parseInt(saved[2]));
+                height=Math.min(height,Integer.parseInt(saved[3]));
+            }
+            height-=title;
+            return width<100 || height<100 ? null : new int[]{width,height};
+        } catch (IOException | java.security.GeneralSecurityException | RuntimeException e) {
+            Log.w("Xdesx","kept window size",e);
+            return null;
+        }
+    }
+    static final String USER_TYPING="USER_TYPING";
+    private String agentPackage;
+    private long agentShown;
+    /**
+     * Used in the last seconds, or an Android window has the keyboard, whose keys do not pass here - other than the one
+     * an agent just put there, until the user does something.
+     */
+    private boolean inUse() {
+        long last=LorieView.lastInput;
+        for (XdesxWindow window:windows.values()) if (window.ownsAndroidEditor() && !(agentPackage!=null && last<agentShown
+                && window.matchesNotification(agentPackage,android.os.Process.myUserHandle().hashCode()))) return true;
+        return SystemClock.uptimeMillis()-last<10_000;
+    }
+    /** @param quiet not while the user works on the desktop: a new window or tab would take the keyboard */
+    static String openLinuxFile(XdesxActivity desktop,String path,boolean quiet) {
         if (desktop==null || desktop.external<0 || desktop.linux==null) return "DESKTOP_NOT_RUNNING";
         if (!path.startsWith("/") || path.matches("(?s).*[\\p{Cc}].*")) return "INVALID_PATH";
+        if (quiet && desktop.inUse()) return USER_TYPING;
         desktop.linux.open(path);
         return null;
     }

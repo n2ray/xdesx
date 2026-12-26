@@ -158,8 +158,8 @@ def show(what):
         return android({"op": "show", "session": what})
     path = path.resolve()
     # The desktop opens it, wherever this runs: an SSH login has no screen.
-    android({"op": "file", "path": str(path)})
-    return {"shown": str(path)}
+    result = android({"op": "file", "path": str(path)})
+    return {"waiting" if result.get("waiting") else "shown": str(path)}
 
 
 def save_picture(result):

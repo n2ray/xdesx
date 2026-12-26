@@ -127,7 +127,9 @@ final class XdesxLinux implements AutoCloseable {
     void open(String path) {
         submit(() -> {
             startSession();
-            String result = launcher.launch(java.util.Arrays.asList("", "0", "",
+            // With the time: a slow program's window opens behind when the user is typing by then
+            String startupId = "xdesx-" + UUID.randomUUID() + "_TIME" + android.os.SystemClock.uptimeMillis();
+            String result = launcher.launch(java.util.Arrays.asList(startupId, "0", "",
                     "xdg-open '" + path.replace("'", "'\\''") + "'", "", "", "", ""));
             if (result.startsWith("!")) throw new IOException(result.substring(1));
         });

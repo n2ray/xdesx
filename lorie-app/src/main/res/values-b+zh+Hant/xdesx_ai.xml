@@ -22,6 +22,8 @@
     <string name="ai_revoke_all">清空白名單</string>
     <string name="ai_revoke_note">移除全部應用程式，正在進行的操作會停止。開放平台保持開啟。</string>
     <string name="ai_stop">停止操作</string>
+    <string name="ai_file_title">Agent 準備好了檔案</string>
+    <string name="ai_file_open">點按後在桌面開啟：%1$s</string>
     <string name="ai_guide">使用指南</string>
     <string name="ai_cli">命令列</string>
     <string name="ai_cli_note">在 Ubuntu 終端機執行 xdesx status 檢視狀態，執行 xdesx -h 檢視全部指令。</string>

@@ -22,6 +22,8 @@
     <string name="ai_revoke_all">Clear the list</string>
     <string name="ai_revoke_note">Removes all apps. Work in progress stops. The open platform stays on.</string>
     <string name="ai_stop">Stop working</string>
+    <string name="ai_file_title">Your agent has a file for you</string>
+    <string name="ai_file_open">Tap to open on the desktop: %1$s</string>
     <string name="ai_guide">Guide</string>
     <string name="ai_cli">Command line</string>
     <string name="ai_cli_note">In an Ubuntu terminal, xdesx status shows the state and xdesx -h all commands.</string>

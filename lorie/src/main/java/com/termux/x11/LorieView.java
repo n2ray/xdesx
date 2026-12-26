@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.util.AttributeSet;
@@ -1304,10 +1305,12 @@ public class LorieView extends SurfaceView implements InputStub {
     public int fingerTarget() { return fingerKind; }
     public void dragFinger(int action,float x,float y) {
         int op=action==MotionEvent.ACTION_MOVE?3:action==MotionEvent.ACTION_UP?4:5;
+        lastInput = SystemClock.uptimeMillis();
         sendFinger(mNativeContext,op,fingerSerial,x,y,0);
     }
 
     public void pressFinger(boolean drag,float x,float y) {
+        lastInput = SystemClock.uptimeMillis();
         sendFinger(mNativeContext,drag?2:1,fingerSerial,x,y,0);
     }
 
@@ -1440,13 +1443,16 @@ public class LorieView extends SurfaceView implements InputStub {
     }
     private native void setCursorHidden(long ptr, boolean hidden);
 
-    public void sendMouseEvent(float x, float y, int whichButton, boolean buttonDown, boolean relative) { sendMouseEvent(mNativeContext, x, y, whichButton, buttonDown, relative); }
+    /** When the user last did something on the desktop. Unlike getLastInputTimestamp, a window coming into focus does not count. */
+    public static volatile long lastInput;
+
+    public void sendMouseEvent(float x, float y, int whichButton, boolean buttonDown, boolean relative) { lastInput = SystemClock.uptimeMillis(); sendMouseEvent(mNativeContext, x, y, whichButton, buttonDown, relative); }
     @FastNative private native void sendMouseEvent(long ptr, float x, float y, int whichButton, boolean buttonDown, boolean relative);
 
-    public void sendTouchEvent(int action, int id, int x, int y) { sendTouchEvent(mNativeContext, action, id, x, y); }
+    public void sendTouchEvent(int action, int id, int x, int y) { lastInput = SystemClock.uptimeMillis(); sendTouchEvent(mNativeContext, action, id, x, y); }
     @FastNative private native void sendTouchEvent(long ptr, int action, int id, int x, int y);
 
-    public void sendStylusEvent(float x, float y, int pressure, int tiltX, int tiltY, int orientation, int buttons, boolean eraser, boolean mouseMode) { sendStylusEvent(mNativeContext, x, y, pressure, tiltX, tiltY, orientation, buttons, eraser, mouseMode); }
+    public void sendStylusEvent(float x, float y, int pressure, int tiltX, int tiltY, int orientation, int buttons, boolean eraser, boolean mouseMode) { lastInput = SystemClock.uptimeMillis(); sendStylusEvent(mNativeContext, x, y, pressure, tiltX, tiltY, orientation, buttons, eraser, mouseMode); }
     @FastNative private native void sendStylusEvent(long ptr, float x, float y, int pressure, int tiltX, int tiltY, int orientation, int buttons, boolean eraser, boolean mouseMode);
 
     public void requestStylusEnabled(boolean enabled) { requestStylusEnabled(mNativeContext, enabled); }
@@ -1455,10 +1461,10 @@ public class LorieView extends SurfaceView implements InputStub {
     public void sendLockKeysState(int state) { sendLockKeysState(mNativeContext, state); }
     @FastNative private native void sendLockKeysState(long ptr, int state);
 
-    public boolean sendKeyEvent(int scanCode, int keyCode, boolean keyDown) { return sendKeyEvent(mNativeContext, scanCode, keyCode, keyDown); }
+    public boolean sendKeyEvent(int scanCode, int keyCode, boolean keyDown) { lastInput = SystemClock.uptimeMillis(); return sendKeyEvent(mNativeContext, scanCode, keyCode, keyDown); }
     @FastNative private native boolean sendKeyEvent(long ptr, int scanCode, int keyCode, boolean keyDown);
 
-    public void sendLayoutKey(int keysym, boolean down) { sendLayoutKey(mNativeContext, keysym, down); }
+    public void sendLayoutKey(int keysym, boolean down) { lastInput = SystemClock.uptimeMillis(); sendLayoutKey(mNativeContext, keysym, down); }
     @FastNative private native void sendLayoutKey(long ptr, int keysym, boolean down);
 
     private final com.termux.x11.input.KeyboardCtrl keyboardCtrl =
@@ -1466,7 +1472,7 @@ public class LorieView extends SurfaceView implements InputStub {
     /** A key held on the hardware keyboard, by scan code. */
     public void sendKeyboardKey(int scan, boolean down) { keyboardCtrl.key(scan, down); }
 
-    public void sendTextEvent(byte[] text) { keyboardCtrl.without(() -> sendTextEvent(mNativeContext, text)); }
+    public void sendTextEvent(byte[] text) { lastInput = SystemClock.uptimeMillis(); keyboardCtrl.without(() -> sendTextEvent(mNativeContext, text)); }
     @FastNative private native void sendTextEvent(long ptr, byte[] text);
 
     public boolean requestConnection() { return requestConnection(mNativeContext); }
