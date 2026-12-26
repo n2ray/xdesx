@@ -66,9 +66,7 @@ final class XdesxPhoneControls {
     private final OpenPlatform platform;
     private final Runnable platformChanged = this::refreshPlatform;
     private OpenPlatform.Entry shownSession;
-    private String appFilter = "";
-    private int appOffset;
-    private static final int PAGE_SIZE = 10;
+    private AllowedApps allowedApps;
     private final PhoneControlBar bar;
     private final LinearLayout root;
     private boolean rail,railLeft;
@@ -176,7 +174,7 @@ final class XdesxPhoneControls {
     void showPlatform() { show(Page.PLATFORM); }
 
     boolean showing() { return sheet != null && sheet.isShowing(); }
-    boolean typing() { return nameForm != null && nameForm.isShowing(); }
+    boolean typing() { return nameForm != null && nameForm.isShowing() || allowedApps != null; }
 
     void confirmEnd(Runnable confirmed) {
         end = confirmed;
@@ -344,22 +342,24 @@ final class XdesxPhoneControls {
 
     private void show(Page requested) {
         if (host.isFinishing() || host.isDestroyed()) return;
-        if (requested == Page.APPS && page != Page.APPS) {
-            appFilter = "";
-            appOffset = 0;
-            platform.refreshApps();
-        }
+        if (requested == Page.APPS && page != Page.APPS) platform.refreshApps();
+        boolean typed = typing();
         page = requested;
         if (actions.wireless() != null) actions.wireless().search(page == Page.WIRELESS);
-        if (showing()) { renderSheet(); return; }
+        if (showing()) {
+            renderSheet();
+            if (typed != typing()) actions.typingChanged();
+            return;
+        }
         Dialog dialog = new Dialog(host, dark ? android.R.style.Theme_Material_Dialog_NoActionBar :
                 android.R.style.Theme_Material_Light_Dialog_NoActionBar);
         sheet = dialog;
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(which -> {
-            if (typing()) nameForm.dismiss();
+            if (nameForm != null) nameForm.dismiss();
             if (sheet == dialog) {
                 sheet = null; page = null; end = null; quit = null;
+                if (allowedApps != null) { allowedApps = null; actions.typingChanged(); }
                 if (actions.wireless() != null) actions.wireless().search(false);
                 actions.menuDismissed();
             }
@@ -372,6 +372,7 @@ final class XdesxPhoneControls {
         WindowManager.LayoutParams attrs = window.getAttributes();
         attrs.dimAmount = .4f;
         window.setAttributes(attrs);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         dialog.setOnKeyListener((d, key, event) -> {
             if (key != android.view.KeyEvent.KEYCODE_BACK || parentPage() == null) return false;
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) show(parentPage());
@@ -398,10 +399,16 @@ final class XdesxPhoneControls {
         android.graphics.Insets bars=metrics.getWindowInsets().getInsetsIgnoringVisibility(
                 android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
         int usableHeight=metrics.getBounds().height()-bars.top-bars.bottom;
-        sheet.getWindow().setLayout(Math.min(dp(500), available),page==Page.KEYS?Math.min(dp(660),usableHeight):WRAP);
+        boolean tall = page == Page.KEYS || allowedApps != null;
+        // Only the search takes the phone's keyboard, elsewhere it stays with the desktop
+        sheet.getWindow().setFlags(allowedApps != null ? 0 : WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        sheet.getWindow().setLayout(Math.min(dp(500), available),tall?Math.min(dp(660),usableHeight):WRAP);
     }
 
     private void renderSheet() {
+        AllowedApps turned = allowedApps;
+        allowedApps = null;
         ScrollView scroller = new ScrollView(host);
         scroller.setFillViewport(false);
         scroller.setVerticalScrollBarEnabled(false);
@@ -445,6 +452,15 @@ final class XdesxPhoneControls {
             keyEditor=new PhoneKeyEditor(host,functionKeys,body,text(R.string.xu_visible_keys),text(R.string.xu_candidate_keys),ink(),card());
             sheet.setContentView(body);
             if(sheet.isShowing())sizeWindow();
+            return;
+        }
+        if (page == Page.APPS && android.os.Build.VERSION.SDK_INT >= 34) {
+            scroller.removeView(body);
+            body.setBackground(shape(surface(), ClassicTheme.SHEET_RADIUS_DP));
+            allowedApps = new AllowedApps(body);
+            if (turned != null) allowedApps.search.setText(turned.search.getText());
+            sheet.setContentView(body);
+            sizeWindow();
             return;
         }
         if (page == Page.PLATFORM || platformChild()) {
@@ -607,12 +623,13 @@ final class XdesxPhoneControls {
             shownSession = platform.current();
             renderBar();
         }
-        if (showing() && (page == Page.PLATFORM || platformChild())) renderSheet();
+        if (!showing()) return;
+        if (allowedApps != null) allowedApps.refresh();
+        else if (page == Page.PLATFORM) renderSheet();
     }
 
     private void platformPage(LinearLayout body) {
         if (android.os.Build.VERSION.SDK_INT < 34) { note(body, text(R.string.ai_unsupported)); return; }
-        if (page == Page.APPS) { platformApps(body); return; }
         if (page == Page.GUIDE) {
             section(body, R.string.ai_cli);
             note(body, text(R.string.ai_cli_note));
@@ -637,46 +654,134 @@ final class XdesxPhoneControls {
                 RowKind.PAGE, () -> show(Page.GUIDE));
     }
 
-    private void searchApps() {
-        nameForm = new SettingsUi(host).input(text(R.string.ai_search), null, text(R.string.ai_hint),
-                appFilter, android.text.InputType.TYPE_CLASS_TEXT, text(android.R.string.ok), value -> {
-                    appFilter = value;
-                    appOffset = 0;
-                    root.post(() -> {
-                        actions.typingChanged();
-                        if (showing() && page == Page.APPS) renderSheet();
-                    });
-                    return true;
-                }, () -> root.post(actions::typingChanged));
-        actions.typingChanged();
-    }
+    /** The allowlist: the launcher's apps with their icons, filtered by name while the user types. */
+    private final class AllowedApps extends android.widget.BaseAdapter {
+        private final android.widget.EditText search = new android.widget.EditText(host);
+        private final TextView empty = label("", 14, muted(), false), count = label("", 13, muted(), true);
+        private final LinearLayout intro = new LinearLayout(host);
+        private final TextView clear = label(text(R.string.ai_revoke_all), 13, danger(), true);
+        private java.util.List<OpenPlatform.Entry> shown = new java.util.ArrayList<>();
 
-    private void platformApps(LinearLayout body) {
-        note(body, text(R.string.ai_allow_note));
-        row(body, text(R.string.ai_search), R.drawable.xd_ic_keyboard,
-                appFilter.isEmpty() ? null : appFilter, RowKind.ACTION, this::searchApps);
-        if (!appFilter.isEmpty()) row(body, text(R.string.ai_reset), R.drawable.xd_ic_close, null,
-                RowKind.ACTION, () -> { appFilter = ""; appOffset = 0; renderSheet(); });
-        if (platform.loading()) { note(body, text(R.string.ai_loading)); return; }
-        java.util.List<OpenPlatform.Entry> matches = new java.util.ArrayList<>();
-        String query = appFilter.toLowerCase(java.util.Locale.ROOT);
-        for (OpenPlatform.Entry entry : platform.apps())
-            if ((entry.label + " " + entry.pkg).toLowerCase(java.util.Locale.ROOT).contains(query)) matches.add(entry);
-        int count = matches.size();
-        if (count == 0) { note(body, text(R.string.ai_no_match)); return; }
-        appOffset = Math.min(appOffset, ((count - 1) / PAGE_SIZE) * PAGE_SIZE);
-        int start = appOffset;
-        int end = Math.min(start + PAGE_SIZE, count);
-        if (start > 0) row(body, text(R.string.ai_prev), R.drawable.xd_ic_back, null,
-                RowKind.ACTION, () -> { appOffset = start - PAGE_SIZE; renderSheet(); });
-        for (OpenPlatform.Entry entry : matches.subList(start, end))
-            appSwitch(body, entry.label + "\n" + entry.pkg, platform.allowed(entry), on -> platform.allow(entry, on));
-        if (end < count) row(body, text(R.string.ai_next), 0, labels.getString(R.string.ai_range, start + 1, end, count),
-                RowKind.PAGE, () -> { appOffset = end; renderSheet(); });
-        if (platform.selectedCount() != 0) {
-            row(body, text(R.string.ai_revoke_all), 0, null, RowKind.DESTRUCTIVE, () ->
-                    new SettingsUi(host).confirm(text(R.string.ai_revoke_all), text(R.string.ai_revoke_note),
-                            text(R.string.ai_revoke_all), platform::clear));
+        AllowedApps(LinearLayout body) {
+            LinearLayout bar = new LinearLayout(host);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPaddingRelative(dp(14), 0, 0, 0);
+            bar.setBackground(shape(card(), ClassicTheme.RADIUS_DP));
+            android.widget.ImageView glass = new android.widget.ImageView(host);
+            glass.setImageDrawable(icon(R.drawable.xd_ic_search, muted(), 20));
+            bar.addView(glass, dp(20), dp(20));
+            search.setSingleLine(true);
+            search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+            search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+            search.setHint(text(R.string.ai_search));
+            search.setTextColor(ink());
+            search.setHintTextColor(muted());
+            search.setTextSize(ClassicTheme.BODY_SP);
+            search.setBackground(null);
+            search.setPaddingRelative(dp(12), 0, dp(8), 0);
+            bar.addView(search, new LinearLayout.LayoutParams(0, MATCH, 1));
+            ImageButton reset = new ImageButton(host);
+            reset.setImageDrawable(icon(R.drawable.xd_ic_close, muted(), 18));
+            reset.setContentDescription(text(R.string.ai_reset));
+            reset.setBackground(ripple(Color.TRANSPARENT, ClassicTheme.BUTTON_RADIUS_DP));
+            reset.setVisibility(View.INVISIBLE);
+            reset.setOnClickListener(v -> search.setText(""));
+            bar.addView(reset, dp(48), dp(48));
+            body.addView(bar, MATCH, dp(48));
+
+            intro.setOrientation(LinearLayout.VERTICAL);
+            TextView note = label(text(R.string.ai_allow_note), 13, muted(), false);
+            note.setPaddingRelative(dp(4), dp(10), dp(4), 0);
+            intro.addView(note);
+            LinearLayout line = new LinearLayout(host);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPaddingRelative(dp(4), 0, 0, 0);
+            line.addView(count, new LinearLayout.LayoutParams(0, WRAP, 1));
+            clear.setGravity(Gravity.CENTER);
+            clear.setPadding(dp(12), 0, dp(12), 0);
+            clear.setFocusable(true);
+            clear.setBackground(ripple(Color.TRANSPARENT, ClassicTheme.BUTTON_RADIUS_DP));
+            clear.setOnClickListener(v -> new SettingsUi(host).confirm(text(R.string.ai_revoke_all),
+                    text(R.string.ai_revoke_note), text(R.string.ai_revoke_all), platform::clear));
+            line.addView(clear, WRAP, dp(44));
+            intro.addView(line);
+            // A list keeps the space of a header that is gone, unless something around it shrinks
+            android.widget.FrameLayout header = new android.widget.FrameLayout(host);
+            header.addView(intro);
+
+            android.widget.ListView list = new android.widget.ListView(host);
+            list.addHeaderView(header, null, false);
+            list.setDivider(new android.graphics.drawable.InsetDrawable(new ColorDrawable(Style.LINE), dp(56), 0, 0, 0));
+            list.setDividerHeight(1);
+            list.setHeaderDividersEnabled(false);
+            list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+            list.setItemsCanFocus(true);
+            list.setVerticalScrollBarEnabled(false);
+            list.setAdapter(this);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(14), dp(28), dp(14), dp(28));
+            body.addView(empty, MATCH, WRAP);
+            body.addView(list, new LinearLayout.LayoutParams(MATCH, 0, 1));
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    reset.setVisibility(s.length() == 0 ? View.INVISIBLE : View.VISIBLE);
+                    refresh();
+                    list.setSelection(0);
+                }
+            });
+            refresh();
+        }
+
+        void refresh() {
+            String query = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            shown = platform.apps();
+            shown.removeIf(entry -> !entry.label.toLowerCase(java.util.Locale.ROOT).contains(query));
+            int selected = platform.selectedCount();
+            count.setText(labels.getString(R.string.ai_allowed_count, selected));
+            clear.setVisibility(selected == 0 ? View.INVISIBLE : View.VISIBLE);
+            intro.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
+            empty.setText(text(platform.loading() ? R.string.ai_loading : R.string.ai_no_match));
+            empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+            notifyDataSetChanged();
+        }
+
+        @Override public int getCount() { return shown.size(); }
+        @Override public OpenPlatform.Entry getItem(int position) { return shown.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+            LinearLayout row = (LinearLayout) recycled;
+            if (row == null) {
+                row = new LinearLayout(host);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPaddingRelative(dp(4), 0, 0, 0);
+                row.addView(new android.widget.ImageView(host), dp(40), dp(40));
+                android.widget.Switch made = new android.widget.Switch(host);
+                made.setTextColor(ink());
+                made.setTextSize(16);
+                made.setMaxLines(2);
+                made.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                made.setPaddingRelative(dp(12), dp(8), dp(4), dp(8));
+                made.setSwitchPadding(dp(12));
+                made.setMinHeight(dp(60));
+                made.setBackground(ripple(Color.TRANSPARENT, ClassicTheme.RADIUS_DP));
+                made.setFilterTouchesWhenObscured(true);
+                row.addView(made, new LinearLayout.LayoutParams(0, WRAP, 1));
+            }
+            OpenPlatform.Entry entry = getItem(position);
+            AppCatalog.get(host).showIcon(entry.item, (android.widget.ImageView) row.getChildAt(0));
+            android.widget.Switch toggle = (android.widget.Switch) row.getChildAt(1);
+            toggle.setOnCheckedChangeListener(null);
+            toggle.setText(entry.label);
+            boolean on = platform.allowed(entry);
+            if (toggle.isChecked() != on) {
+                toggle.setChecked(on);
+                toggle.jumpDrawablesToCurrentState();
+            }
+            toggle.setOnCheckedChangeListener((button, now) -> platform.allow(entry, now));
+            return row;
         }
     }
 
@@ -861,28 +966,18 @@ final class XdesxPhoneControls {
 
     private void switchRow(LinearLayout body, int title, int image, boolean checked,
                            java.util.function.Consumer<Boolean> changed) {
-        switchRow(body, text(title), image, checked, changed);
-    }
-
-    private void appSwitch(LinearLayout body, String label, boolean checked,
-                           java.util.function.Consumer<Boolean> changed) {
-        switchRow(body, label, 0, checked, changed);
-    }
-
-    private void switchRow(LinearLayout body, String title, int image, boolean checked,
-                           java.util.function.Consumer<Boolean> changed) {
         android.widget.Switch toggle=new android.widget.Switch(host);
-        toggle.setText(title);
-        if (image != 0) toggle.setCompoundDrawablesRelative(icon(image,Style.ACCENT,24),null,null,null);
+        toggle.setText(text(title));
+        toggle.setCompoundDrawablesRelative(icon(image,Style.ACCENT,24),null,null,null);
         toggle.setCompoundDrawablePadding(dp(12));
         toggle.setTextColor(ink());
-        toggle.setTextSize(image == 0 ? 14 : 16);
+        toggle.setTextSize(16);
         toggle.setSwitchPadding(dp(12));
         toggle.setPadding(dp(14),dp(8),dp(14),dp(8));
         toggle.setMinHeight(dp(56));
         toggle.setBackground(ripple(card(),ClassicTheme.RADIUS_DP));
         toggle.setChecked(checked);
-        if (page == Page.PLATFORM || page == Page.APPS) toggle.setFilterTouchesWhenObscured(true);
+        if (page == Page.PLATFORM) toggle.setFilterTouchesWhenObscured(true);
         toggle.setOnCheckedChangeListener((button,on) -> changed.accept(on));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(MATCH,WRAP);
         params.topMargin=dp(4);

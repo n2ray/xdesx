@@ -10,15 +10,11 @@
     <string name="ai_unsupported">开放平台需要 Android 14 及以上。</string>
     <string name="ai_apps">应用白名单</string>
     <string name="ai_allowed_count">已添加 %1$d</string>
-    <string name="ai_allow_note">白名单只管安卓应用，空着时 Agent 不能操作任何安卓应用。加入后，内置 Ubuntu 中的程序和通过 SSH 登录的客户端都可以直接操作该应用，包括读取内容、点击、输入和截图，不再逐次确认。移除会立即停止正在进行的操作。</string>
+    <string name="ai_allow_note">加入后，内置 Ubuntu 中的程序和通过 SSH 登录的客户端可以直接读取和操作这些应用，不再逐次确认。移除会立即停止操作。</string>
     <string name="ai_search">搜索应用</string>
-    <string name="ai_hint">应用名或包名</string>
     <string name="ai_reset">清除搜索</string>
     <string name="ai_loading">正在读取安卓应用列表…</string>
     <string name="ai_no_match">没有符合条件的应用</string>
-    <string name="ai_range">%1$d–%2$d / %3$d</string>
-    <string name="ai_prev">上一页</string>
-    <string name="ai_next">下一页</string>
     <string name="ai_revoke_all">清空白名单</string>
     <string name="ai_revoke_note">移除全部应用，正在进行的操作会停止。开放平台保持开启。</string>
     <string name="ai_stop">停止操作</string>

@@ -10,15 +10,11 @@
     <string name="ai_unsupported">開放平台需要 Android 14 以上。</string>
     <string name="ai_apps">應用程式白名單</string>
     <string name="ai_allowed_count">已加入 %1$d</string>
-    <string name="ai_allow_note">白名單只管 Android 應用程式，留空時 Agent 不能操作任何 Android 應用程式。加入後，內建 Ubuntu 中的程式和透過 SSH 登入的用戶端都可以直接操作該應用程式，包括讀取內容、點擊、輸入和截圖，不再逐次確認。移除會立即停止正在進行的操作。</string>
+    <string name="ai_allow_note">加入後，內建 Ubuntu 中的程式和透過 SSH 登入的用戶端可以直接讀取和操作這些應用程式，不再逐次確認。移除會立即停止操作。</string>
     <string name="ai_search">搜尋應用程式</string>
-    <string name="ai_hint">名稱或套件名稱</string>
     <string name="ai_reset">清除搜尋</string>
     <string name="ai_loading">正在讀取應用程式清單…</string>
     <string name="ai_no_match">沒有符合條件的應用程式</string>
-    <string name="ai_range">%1$d–%2$d / %3$d</string>
-    <string name="ai_prev">上一頁</string>
-    <string name="ai_next">下一頁</string>
     <string name="ai_revoke_all">清空白名單</string>
     <string name="ai_revoke_note">移除全部應用程式，正在進行的操作會停止。開放平台保持開啟。</string>
     <string name="ai_stop">停止操作</string>

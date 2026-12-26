@@ -53,8 +53,10 @@ final class OpenPlatform {
     }
 
     static final class Entry {
+        final AppCatalog.App item;
         final String pkg, label;
         Entry(AppCatalog.App item) {
+            this.item = item;
             pkg = item.packageName;
             label = item.label.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
         }

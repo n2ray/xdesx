@@ -10,15 +10,11 @@
     <string name="ai_unsupported">The open platform needs Android 14 or later.</string>
     <string name="ai_apps">Allowed apps</string>
     <string name="ai_allowed_count">Added: %1$d</string>
-    <string name="ai_allow_note">The list is only about Android apps: when it is empty, agents can work none. Programs in the built-in Ubuntu and clients that log in over SSH can work an app on it without asking: read it, tap, type and take pictures of it. Removing one stops work in it at once.</string>
+    <string name="ai_allow_note">Programs in the built-in Ubuntu and clients that log in over SSH can read and work these apps without asking. Removing one stops work in it at once.</string>
     <string name="ai_search">Search apps</string>
-    <string name="ai_hint">App or package name</string>
     <string name="ai_reset">Clear search</string>
     <string name="ai_loading">Reading the list of Android apps…</string>
     <string name="ai_no_match">No matching apps</string>
-    <string name="ai_range">%1$d–%2$d / %3$d</string>
-    <string name="ai_prev">Previous</string>
-    <string name="ai_next">Next</string>
     <string name="ai_revoke_all">Clear the list</string>
     <string name="ai_revoke_note">Removes all apps. Work in progress stops. The open platform stays on.</string>
     <string name="ai_stop">Stop working</string>
