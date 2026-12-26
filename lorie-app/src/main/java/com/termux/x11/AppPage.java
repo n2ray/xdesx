@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package dev.xdesx.mcplab;
+package com.termux.x11;
 
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
@@ -69,6 +69,7 @@ final class AppPage {
             if (n.isClickable()) all.add("click");
             if (n.isEditable() && has(n, AccessibilityAction.ACTION_SET_TEXT)) all.add("type");
             if (n.isScrollable()) all.add("scroll");
+            if (n.isLongClickable() && !n.isEditable()) all.add("hold"); // a field always is
         } else if (n.isClickable() || n.isEditable()) all.add("disabled");
         if (n.isCheckable()) all.add(n.isChecked() ? "checked" : "unchecked");
         else if (n.isSelected() && !all.isEmpty()) all.add("selected"); // its views inherit it
@@ -79,7 +80,7 @@ final class AppPage {
     private void inside(AccessibilityNodeInfo n, StringBuilder words, int depth) {
         for (int i = 0; i < n.getChildCount() && depth < 12 && words.length() <= JOINED; i++) {
             AccessibilityNodeInfo child = n.getChild(i);
-            if (child == null || !child.isVisibleToUser() || child.isPassword() || !does(child).isEmpty()) continue;
+            if (child == null || !child.isVisibleToUser() || child.isPassword() || !does(child).matches("|hold")) continue;
             String text = own(child);
             if (text.isEmpty()) inside(child, words, depth + 1);
             else words.append(words.length() == 0 ? "" : " ").append(text);
@@ -104,7 +105,8 @@ final class AppPage {
                     text = id == null ? "" : "#" + id.substring(id.lastIndexOf('/') + 1);
                 }
             }
-            if (control || (!text.isEmpty() && !said.contains(text))) {
+            // Often a whole row takes a click and its words a long press: once is enough
+            if ((control && !(does.equals("hold") && said.contains(text))) || (!text.isEmpty() && !said.contains(text))) {
                 int ref = refs.of(n);
                 if (rows.put(ref, new Row(n, text, does, recycled)) == null) order.add(ref);
                 total += text.length();
@@ -129,6 +131,15 @@ final class AppPage {
         if (delta) view.put("same", same);
         if (truncated) view.put("truncated", true);
         return view;
+    }
+
+    /** Whether any of these words is on the page, in any case. */
+    boolean shows(JSONArray words) {
+        for (int i = 0; i < words.length(); i++) {
+            String word = clean(words.optString(i)).toLowerCase(java.util.Locale.ROOT);
+            for (Row row : rows.values()) if (row.text.toLowerCase(java.util.Locale.ROOT).contains(word)) return true;
+        }
+        return false;
     }
 
     /** The largest list on the page, for a scroll that names none. */

@@ -11,9 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -31,6 +29,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -51,14 +52,11 @@ final class OpenPlatform {
         return instance;
     }
 
-    /** An app as it is installed now. Its identity changes when it is removed and installed again. */
     static final class Entry {
         final String pkg, label;
-        private final String identity;
-        Entry(AppCatalog.App item, String identity) {
+        Entry(AppCatalog.App item) {
             pkg = item.packageName;
             label = item.label.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
-            this.identity = identity;
         }
     }
 
@@ -79,8 +77,9 @@ final class OpenPlatform {
     private OpenPlatform(Application app) {
         this.app = app;
         choices = app.getSharedPreferences("open_platform_apps", Context.MODE_PRIVATE);
-        selected = new HashSet<>(choices.getStringSet("selected", Collections.emptySet()));
-        if (Build.VERSION.SDK_INT != 37) return;
+        selected = new HashSet<>();
+        if (android.os.Build.VERSION.SDK_INT < 34) return; // no screen there leaves the user's focus alone
+        for (String pkg : choices.getStringSet("selected", Collections.emptySet())) selected.add(pkg.replaceAll(":.*", "")); // up to beta 6 with a uid
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { stop(); }
         }, new IntentFilter(STOP), Context.RECEIVER_NOT_EXPORTED);
@@ -100,7 +99,7 @@ final class OpenPlatform {
     synchronized boolean ready() { return ready; }
     synchronized boolean loading() { return !loaded; }
     synchronized int selectedCount() { return selected.size(); }
-    synchronized boolean allowed(Entry app) { return selected.contains(app.identity); }
+    synchronized boolean allowed(Entry app) { return selected.contains(app.pkg); }
     synchronized List<Entry> apps() { return new ArrayList<>(catalog.values()); }
 
     synchronized void enable(boolean on) {
@@ -113,7 +112,7 @@ final class OpenPlatform {
     }
 
     synchronized void allow(Entry app, boolean on) {
-        if (on ? selected.add(app.identity) : selected.remove(app.identity)) save();
+        if (on ? selected.add(app.pkg) : selected.remove(app.pkg)) save();
     }
 
     synchronized void clear() {
@@ -145,15 +144,10 @@ final class OpenPlatform {
 
     // ---- the apps
 
-    private String identity(String pkg) {
-        try {
-            PackageInfo info = app.getPackageManager().getPackageInfo(pkg, 0);
-            if (info.applicationInfo == null || !info.applicationInfo.enabled ||
-                    info.applicationInfo.uid < 10000 || info.applicationInfo.uid >= 100000) return null;
-            return pkg + ":" + info.applicationInfo.uid + ":" + info.firstInstallTime;
-        } catch (PackageManager.NameNotFoundException | SecurityException missing) {
-            return null;
-        }
+    /** Settings and the like share the system's identity, which cannot be muted. */
+    private boolean ownIdentity(String pkg) {
+        try { return app.getPackageManager().getPackageUid(pkg, 0) >= 10000; }
+        catch (PackageManager.NameNotFoundException gone) { return false; }
     }
 
     synchronized void refreshApps() {
@@ -164,10 +158,8 @@ final class OpenPlatform {
             try {
                 for (AppCatalog.App item : AppCatalog.get(app).scan()) {
                     String pkg = item.packageName;
-                    if (item.inOtherProfile() || fresh.containsKey(pkg) || app.getPackageName().equals(pkg) ||
-                            pkg.startsWith("io.github.n2ray.xdesx") || !dev.xdesx.mcplab.PlatformPackage.valid(pkg)) continue;
-                    String stamp = identity(pkg);
-                    if (stamp != null) fresh.put(pkg, new Entry(item, stamp));
+                    if (!item.inOtherProfile() && !pkg.startsWith("io.github.n2ray.xdesx") && ownIdentity(pkg))
+                        fresh.putIfAbsent(pkg, new Entry(item));
                 }
             } catch (RuntimeException unavailable) {
                 android.util.Log.w("XdesxOpen", "app list", unavailable);
@@ -180,9 +172,7 @@ final class OpenPlatform {
                     for (Entry entry : fresh.values()) if (allowed(entry)) catalog.put(entry.pkg, entry);
                     for (Entry entry : fresh.values()) catalog.putIfAbsent(entry.pkg, entry);
                     loaded = true;
-                    Set<String> installed = new HashSet<>();
-                    for (Entry entry : fresh.values()) installed.add(entry.identity);
-                    if (selected.retainAll(installed)) save();
+                    if (selected.retainAll(fresh.keySet())) save();
                     else publish();
                 }
             }
@@ -226,6 +216,7 @@ final class OpenPlatform {
     private synchronized void ended() {
         if (current == null) return;
         current = null;
+        XdesxWake.off(app, XdesxWake.Reason.AGENT);
         changed();
     }
 
@@ -252,16 +243,22 @@ final class OpenPlatform {
         }
     }
 
-    /** While the switch is off the pairing file says so: the command can tell that from a phone it cannot reach. */
-    private void waitForUser() throws InterruptedException, IOException {
-        GuestPairing off = null;
-        BuiltinLinux linux = BuiltinLinux.get(app);
-        if (!enabled() && linux.installed()) {
-            try { off = GuestPairing.publish(linux.home, "{\"off\":true}"); }
-            catch (IOException untold) { android.util.Log.w("XdesxOpen", "off: " + untold.getClass().getName()); }
-        }
+    /** Tells the xdesx command how to reach the phone, in a file that only the user of the guest can read. Null removes it. */
+    private void pair(String config) throws IOException {
+        Path dir = BuiltinLinux.get(app).home.toPath().resolve(".config/xdesx"), file = dir.resolve("open-v1.json");
+        Files.deleteIfExists(file);
+        if (config == null) return;
+        Files.createDirectories(dir);
+        Path temp = Files.createTempFile(dir, ".open-", null); // for its owner only. Moved, or the command could read half of it
+        Files.write(temp, config.getBytes(StandardCharsets.UTF_8));
+        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** While the switch is off the file says so: the command can tell that from a phone it cannot reach. */
+    private void waitForUser() throws InterruptedException {
+        try { if (BuiltinLinux.get(app).installed()) pair(enabled() ? null : "{\"off\":true}"); }
+        catch (IOException untold) { android.util.Log.w("XdesxOpen", "off: " + untold.getClass().getName()); }
         synchronized (this) { while (!enabled) wait(); }
-        if (off != null) off.close();
         synchronized (this) { while (enabled && !loaded) wait(); }
     }
 
@@ -271,7 +268,6 @@ final class OpenPlatform {
         if (!linux.installed() || !shell.isRunning()) return;
         try (ParcelFileDescriptor fd = shell.openInterface()) {
             if (fd == null) return;
-            GuestPairing pairing = null;
             try {
                 synchronized (this) {
                     if (!wanted()) return;
@@ -283,7 +279,7 @@ final class OpenPlatform {
                 for (String line; (line = lines.readLine()) != null; ) {
                     JSONObject told = new JSONObject(line);
                     if (told.has("port")) {
-                        pairing = GuestPairing.publish(linux.home, line);
+                        pair(line);
                         synchronized (this) { ready = true; }
                         changed();
                     } else if (told.has("ended")) ended();
@@ -292,7 +288,7 @@ final class OpenPlatform {
             } finally {
                 // Before the descriptor closes: the menu may be sending at this moment
                 synchronized (this) { link = null; }
-                if (pairing != null) pairing.close();
+                pair(null);
             }
         }
     }
@@ -301,7 +297,7 @@ final class OpenPlatform {
         String failure = "PHONE_FAILED";
         try {
             switch (asked.getString("ask")) {
-                case "open": return open(asked.getString("app"));
+                case "open": return open(asked.getString("app"), asked.optString("file"), asked.optString("as"));
                 case "show":
                     failure = onDesktop(desktop -> XdesxActivity.showPlatformApp(desktop, asked.optString("app"),
                             asked.optInt("width"), asked.optInt("height"), asked.optBoolean("quiet")));
@@ -319,12 +315,14 @@ final class OpenPlatform {
         return failure == null ? new JSONObject().put("ok", true) : new JSONObject().put("error", failure);
     }
 
-    private JSONObject open(String pkg) throws Exception {
+    private JSONObject open(String pkg, String file, String as) throws Exception {
         synchronized (this) {
             Entry entry = catalog.get(pkg);
-            if (entry == null || !allowed(entry) || !entry.identity.equals(identity(pkg)))
+            if (entry == null || !allowed(entry))
                 return new JSONObject().put("error", "APP_NOT_ALLOWED");
         }
+        JSONObject screen = file.isEmpty() ? new JSONObject() : hand(pkg, file, as);
+        if (screen.has("error")) return screen;
         // As large as a phone, and as dense and never larger than on the desktop, so that "show" changes neither.
         int dpi = XdesxWindow.appDpi(app, pkg, Math.round(160 * ((XdesxApp) app).desktopScale() / 100f));
         int width = Math.round(420 * dpi / 160f), height = Math.round(800 * dpi / 160f);
@@ -339,9 +337,35 @@ final class OpenPlatform {
         }
         synchronized (this) {
             current = catalog.get(pkg);
+            XdesxWake.on(app, XdesxWake.Reason.AGENT); // the phone's screen may be off, or go off
         }
         changed();
-        return new JSONObject().put("width", width).put("height", height).put("dpi", dpi);
+        return screen.put("width", width).put("height", height).put("dpi", dpi);
+    }
+
+    /** How the app takes a file of the shared folder: Android's "share", or "open with" when it has no share. */
+    private JSONObject hand(String pkg, String file, String as) throws JSONException {
+        android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUri(app.getPackageName() + ".files", XdesxFiles.ROOT + "/" + file);
+        String type = app.getContentResolver().getType(uri);
+        if (type == null) return new JSONObject().put("error", "FILE_NOT_FOUND");
+        Map<String, String> targets = new LinkedHashMap<>();
+        String action = null;
+        for (String each : new String[]{Intent.ACTION_SEND, Intent.ACTION_VIEW}) {
+            if (!targets.isEmpty()) break;
+            action = each;
+            Intent wanted = new Intent(each).setPackage(pkg);
+            if (each.equals(Intent.ACTION_SEND)) wanted.setType(type); else wanted.setDataAndType(uri, type);
+            for (android.content.pm.ResolveInfo found : app.getPackageManager().queryIntentActivities(wanted, 0))
+                if (found.activityInfo.exported) targets.putIfAbsent(found.loadLabel(app.getPackageManager()).toString().trim(),
+                        pkg + "/" + found.activityInfo.name);
+        }
+        if (targets.isEmpty()) return new JSONObject().put("error", "FILE_NOT_ACCEPTED").put("type", type);
+        String component = targets.size() == 1 ? targets.values().iterator().next() : targets.get(as);
+        if (component == null) return new JSONObject().put("error", "CHOOSE_TARGET").put("targets", new org.json.JSONArray(targets.keySet()));
+        // Only this file, only to read. Not taken back with the session: after "show" the user may still have to send it.
+        app.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return new JSONObject().put("give", new JSONObject().put("action", action).put("uri", uri.toString())
+                .put("type", type).put("component", component));
     }
 
     private interface OnDesktop<T> { T run(XdesxActivity desktop) throws Exception; }

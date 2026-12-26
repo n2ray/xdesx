@@ -30,7 +30,7 @@ class ClientTest(unittest.TestCase):
     def test_share_exclusive(self):
         src = self.root / "report.txt"
         src.write_bytes(b"hello")
-        self.assertEqual(client.share(src)["bytes"], 5)
+        self.assertEqual(client.share(src), src.name)
         src.write_bytes(b"changed")
         with self.assertRaisesRegex(client.Error, "ALREADY_EXISTS"):
             client.share(src)
@@ -66,14 +66,16 @@ class ClientTest(unittest.TestCase):
             (["status"], {"op": "status"}),
             (["open", "org.example.draw"], {"op": "open", "app": "org.example.draw", "url": "", "image": False}),
             (["open", "a.b", "--url", "geo:1,2"], {"op": "open", "app": "a.b", "url": "geo:1,2", "image": False}),
+            (["see", "w", "--wait", "成功", "--wait", "失败"],
+             {"op": "see", "session": "w", "all": False, "image": False, "wait": ["成功", "失败"]}),
             (["see", "w", "--all"], {"op": "see", "session": "w", "all": True, "image": False}),
-            (["click", "w", "8"], {"op": "click", "session": "w", "ref": 8}),
-            (["click", "w", "8,120"], {"op": "click", "session": "w", "x": 8, "y": 120}),
+            (["click", "w", "8"], {"op": "click", "session": "w", "ref": 8, "hold": False}),
+            (["click", "w", "8,120", "--hold"], {"op": "click", "session": "w", "x": 8, "y": 120, "hold": True}),
             (["type", "w", "8", "新文件"], {"op": "type", "session": "w", "ref": 8, "text": "新文件"}),
             (["key", "w", "enter"], {"op": "key", "session": "w", "key": "enter"}),
             (["scroll", "w"], {"op": "scroll", "session": "w", "prev": False}),
-            (["scroll", "w", "prev"], {"op": "scroll", "session": "w", "prev": True}),
-            (["scroll", "w", "4", "prev"], {"op": "scroll", "session": "w", "ref": 4, "prev": True}),
+            (["scroll", "w", "--prev"], {"op": "scroll", "session": "w", "prev": True}),
+            (["scroll", "w", "4", "--prev"], {"op": "scroll", "session": "w", "ref": 4, "prev": True}),
             (["back", "w"], {"op": "back", "session": "w"}),
             (["show", "w"], {"op": "show", "session": "w"}),
             (["close", "w"], {"op": "close", "session": "w"}),
@@ -88,6 +90,23 @@ class ClientTest(unittest.TestCase):
         with patch.object(client, "android", return_value={}) as call:
             client.main(["show", str(page)])
             call.assert_called_once_with({"op": "file", "path": str(page.resolve())})
+
+    def test_show_linux_app(self):
+        with patch.object(client, "android", return_value={}) as call, \
+                patch.object(client, "linux_apps", return_value=[{"id": "gimp.desktop"}]):
+            self.assertEqual(client.main(["show", "gimp.desktop"]), {"shown": "gimp.desktop"})
+            call.assert_called_once_with({"op": "file", "path": "gimp.desktop"})
+            with self.assertRaisesRegex(client.Error, "NO_LINUX_APP"):
+                client.main(["show", "gone.desktop"])
+
+    def test_open_with_a_file(self):
+        src = self.root / "报告 1.txt"
+        src.write_text("hello")
+        for _ in range(2):  # the same file again is no conflict
+            with patch.object(client, "android", return_value={}) as call:
+                client.main(["open", "a.b", "--file", str(src), "--as", "Notes"])
+                call.assert_called_once_with({"op": "open", "app": "a.b", "url": "", "file": src.name, "as": "Notes", "image": False})
+        self.assertEqual((self.shared / src.name).read_text(), "hello")
 
     def test_picture_is_a_private_file_also_of_a_failure(self):
         answer = {"session": "w", "jpeg": base64.b64encode(b"jpeg").decode()}

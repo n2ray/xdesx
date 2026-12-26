@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package dev.xdesx.mcplab;
+package com.termux.x11;
 
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -35,10 +35,10 @@ import java.util.function.BooleanSupplier;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Between the xdesx command in Ubuntu and one Worker, in the shell service. The command signs every request with a key
+/** Between the xdesx command in Ubuntu and one OpenWorker, in the shell service. The command signs every request with a key
  *  that only the app and its Ubuntu have. The app holds the other end of {@code link}: it sends the allowlist and "stop",
  *  answers what only it can do, and its death ends everything. Never a shell, never on the network. */
-public final class OpenInterface {
+final class OpenInterface {
     private static final int REQUEST = 64 * 1024, REPLY = 8 * 1024 * 1024;
     private static final String END = "";
 
@@ -117,14 +117,14 @@ public final class OpenInterface {
 
     private static volatile long showing;
     /** A desktop window may just be coming up or closing because of an agent, not the user. */
-    public static boolean showing() { return SystemClock.uptimeMillis() < showing; }
+    static boolean showing() { return SystemClock.uptimeMillis() < showing; }
 
     /** InjectorService, before it starts an app in a desktop window: the display to take the running one from, or -1. */
-    public static int waiting(String pkg) {
+    static int waiting(String pkg) {
         Handoff now = handoff;
         return now != null && now.pkg.equals(pkg) ? now.from : -1;
     }
-    public static void moved(boolean ok) {
+    static void moved(boolean ok) {
         Handoff now = handoff;
         handoff = null;
         if (now != null) now.done.offer(ok);
@@ -155,7 +155,7 @@ public final class OpenInterface {
 
     private void start(int dpi) throws Exception {
         restored = false;
-        Process child = new ProcessBuilder("app_process", "/", Worker.class.getName(), pkg, "" + width, "" + height, "" + dpi).start();
+        Process child = new ProcessBuilder("app_process", "/", OpenWorker.class.getName(), pkg, "" + width, "" + height, "" + dpi).start();
         commands = new BufferedWriter(new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8));
         BlockingQueue<String> lines = pages = new ArrayBlockingQueue<>(4);
         BufferedReader out = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8));
@@ -243,16 +243,18 @@ public final class OpenInterface {
             return error("INVALID_URL");
         if (worker != null) return error("BUSY").put("session", session).put("app", pkg);
         fault = "SESSION_ENDED";
-        JSONObject screen = ask("open", new JSONObject().put("app", wanted));
+        JSONObject screen = ask("open", new JSONObject().put("app", wanted).put("file", in.optString("file")).put("as", in.optString("as")));
         if (screen.has("error")) {
             tell(new JSONObject().put("ended", true)); // an answer that came too late counts as a session there
-            return error(screen.getString("error"));
+            screen.remove("id");
+            return screen;
         }
         width = screen.getInt("width");
         height = screen.getInt("height");
         pkg = wanted;
         start(screen.getInt("dpi"));
-        JSONObject view = command(new JSONObject().put("op", "open").put("url", url).put("image", in.optBoolean("image")), 40);
+        JSONObject view = command(new JSONObject().put("op", "open").put("url", url)
+                .putOpt("give", screen.optJSONObject("give")).putOpt("wait", in.optJSONArray("wait")).put("image", in.optBoolean("image")), 55);
         display = view.optInt("display", -1);
         view.remove("display");
         if (view.remove("taken") != null) {
@@ -298,7 +300,7 @@ public final class OpenInterface {
             case "show":
                 return show();
             case "see": case "click": case "type": case "key": case "scroll": case "back":
-                return command(in, 25);
+                return command(in, 40);
             default:
                 return error("UNKNOWN_COMMAND");
         }
@@ -341,7 +343,7 @@ public final class OpenInterface {
 
     /** @param taken runs when a session took back the app of a desktop window, which then has to close
      *  @param elsewhere whether the user is in another app of the phone */
-    public static void serveGuest(ParcelFileDescriptor link, Runnable taken, BooleanSupplier elsewhere) {
+    static void serveGuest(ParcelFileDescriptor link, Runnable taken, BooleanSupplier elsewhere) {
         try (ParcelFileDescriptor fd = link;
              FileInputStream in = new FileInputStream(fd.getFileDescriptor());
              FileOutputStream out = new FileOutputStream(fd.getFileDescriptor())) {

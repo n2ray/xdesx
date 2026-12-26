@@ -42,7 +42,7 @@ final class TaskMover {
                 ? service.getAllRootTaskInfosOnDisplay(display) : service.getAllStackInfosOnDisplay(display);
     }
 
-    private static void moveTo(IActivityTaskManager service, int task, int display) throws RemoteException {
+    static void moveTo(IActivityTaskManager service, int task, int display) throws RemoteException {
         if (android.os.Build.VERSION.SDK_INT >= 31) service.moveRootTaskToDisplay(task, display);
         else service.moveStackToDisplay(task, display);
     }

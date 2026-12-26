@@ -7,7 +7,7 @@
     <string name="ai_running">Working in %1$s</string>
     <string name="ai_intro">Connects the built-in Ubuntu with Android: agents can work the allowed apps on a muted screen you do not see, without touching the one you use, and open Linux files on the xdesx desktop. Turning it off stops everything and keeps the list.</string>
     <string name="ai_offline">Waiting for the built-in Ubuntu and the xdesx wireless debugging service. It connects by itself once both are up.</string>
-    <string name="ai_unsupported">This version of the open platform needs Android 17.</string>
+    <string name="ai_unsupported">The open platform needs Android 14 or later.</string>
     <string name="ai_apps">Allowed apps</string>
     <string name="ai_allowed_count">Added: %1$d</string>
     <string name="ai_allow_note">The list is only about Android apps: when it is empty, agents can work none. Programs in the built-in Ubuntu and clients that log in over SSH can work an app on it without asking: read it, tap, type and take pictures of it. Removing one stops work in it at once.</string>

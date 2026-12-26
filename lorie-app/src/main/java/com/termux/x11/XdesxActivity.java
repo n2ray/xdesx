@@ -3045,9 +3045,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     /** @param quiet not while the user works on the desktop: a new window or tab would take the keyboard */
     static String openLinuxFile(XdesxActivity desktop,String path,boolean quiet) {
         if (desktop==null || desktop.external<0 || desktop.linux==null) return "DESKTOP_NOT_RUNNING";
-        if (!path.startsWith("/") || path.matches("(?s).*[\\p{Cc}].*")) return "INVALID_PATH";
+        boolean app=path.matches("[^/]+\\.desktop"); // an installed app, by name
+        if (!(app || path.startsWith("/")) || path.matches("(?s).*[\\p{Cc}].*")) return "INVALID_PATH";
         if (quiet && desktop.inUse()) return USER_TYPING;
-        desktop.linux.open(path);
+        if (app) desktop.linux.openApp(path,desktop.panel.scale); else desktop.linux.open(path);
         return null;
     }
 

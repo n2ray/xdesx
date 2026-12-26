@@ -18,7 +18,7 @@ import java.util.Locale;
 
 /** One emulated-storage folder shared with Burrow. Android grants access per document or tree. */
 public final class XdesxFiles extends DocumentsProvider {
-    private static final String ROOT = "shared";
+    static final String ROOT = "shared";
     private static final String[] ROOT_COLUMNS = {Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID,
             Root.COLUMN_TITLE, Root.COLUMN_FLAGS, Root.COLUMN_ICON};
     private static final String[] FILE_COLUMNS = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,

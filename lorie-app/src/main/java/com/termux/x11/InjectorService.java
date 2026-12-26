@@ -1842,7 +1842,7 @@ public class InjectorService extends IInjector.Stub {
 
     /** A window an agent opens or empties changes the focus on the desktop. A user who is elsewhere keeps the phone's. */
     private boolean agentShows() {
-        return dev.xdesx.mcplab.OpenInterface.showing() && TaskMover.userElsewhere(ownPackage);
+        return OpenInterface.showing() && TaskMover.userElsewhere(ownPackage);
     }
 
     @Override public void releaseXdesxDisplay(int id) {
@@ -1952,7 +1952,7 @@ public class InjectorService extends IInjector.Stub {
         if (desktopWindow) {
             // The window an agent's session asked for: the app goes on in it as it is.
             String pkg = component.split("/")[0];
-            int from = dev.xdesx.mcplab.OpenInterface.waiting(pkg);
+            int from = OpenInterface.waiting(pkg);
             if (from >= 0) {
                 boolean ok;
                 synchronized (appDisplays) { // xdesxWindowFocus must not see the focus in between
@@ -1964,7 +1964,7 @@ public class InjectorService extends IInjector.Stub {
                     if (keep) TaskMover.refocus(front);
                 }
                 if (ok) AppDisplay.followWindowOrientation(displayId);
-                dev.xdesx.mcplab.OpenInterface.moved(ok);
+                OpenInterface.moved(ok);
                 return ok ? null : "The app could not be moved to the desktop";
             }
         }

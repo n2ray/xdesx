@@ -135,6 +135,17 @@ final class XdesxLinux implements AutoCloseable {
         });
     }
 
+    /** Starts an installed app, by the name of its desktop file, as a click in the start menu now would. */
+    void openApp(String desktopFile, int desktopScale) {
+        action("catalog"); // it may have been installed a moment ago
+        action("at-" + android.os.SystemClock.uptimeMillis() + "-"
+                + appId(BuiltinApps.SCOPE + "/" + desktopFile.substring(0, desktopFile.length() - ".desktop".length())), desktopScale);
+    }
+
+    private static String appId(String key) {
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+    }
+
     private Boolean storageGranted;
 
     void storageStatus() {
@@ -174,7 +185,7 @@ final class XdesxLinux implements AutoCloseable {
             BuiltinApps.Entry e = BuiltinApps.read(file.getKey(), file.getValue());
             if (e == null || !apps.shown(e)) continue;
             String key = BuiltinApps.SCOPE + "/" + e.id;
-            String id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
+            String id = appId(key);
             keys.put(id, key);
             File icon = null;
             try { icon = panelIcon(apps.menuIcon(e.get("Icon"), theme)); }

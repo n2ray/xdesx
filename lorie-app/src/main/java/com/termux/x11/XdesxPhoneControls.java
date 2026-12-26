@@ -611,10 +611,7 @@ final class XdesxPhoneControls {
     }
 
     private void platformPage(LinearLayout body) {
-        if (android.os.Build.VERSION.SDK_INT != 37) {
-            note(body,text(R.string.ai_unsupported));
-            return;
-        }
+        if (android.os.Build.VERSION.SDK_INT < 34) { note(body, text(R.string.ai_unsupported)); return; }
         if (page == Page.APPS) { platformApps(body); return; }
         if (page == Page.GUIDE) {
             section(body, R.string.ai_cli);

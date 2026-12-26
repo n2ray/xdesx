@@ -29,6 +29,8 @@ final class AppDisplay {
 
     // A new name prevents HyperOS from restoring legacy forced window dimensions.
     static final String WINDOW_PREFIX = "Xdesx Window ";
+    /** The screen of an agent's session, see OpenWorker: nobody sees it and it leaves the focus alone. */
+    static final String AGENT_PREFIX = WINDOW_PREFIX + "dev.xdesx.agent/";
     static final String PHONE_DESKTOP = "xdesx phone desktop";
 
     private AppDisplay() { }
@@ -58,6 +60,7 @@ final class AppDisplay {
             if (!KeyRoute.sharedEditorFocus(Build.VERSION.SDK_INT, mac)) f |= 1 << 14; // OWN_FOCUS
             if (mac) f |= 1 << 16; // STEAL_TOP_FOCUS_DISABLED requires OWN_FOCUS
         }
+        if (name.startsWith(AGENT_PREFIX)) f |= 1 << 14 | 1 << 16; // OWN_FOCUS, STEAL_TOP_FOCUS_DISABLED
         if (name.startsWith(AppDisplay.WINDOW_PREFIX)) f |= resizeWithoutAnimation();
         return f;
     }
@@ -92,12 +95,22 @@ final class AppDisplay {
         }
     }
 
+    /** Whether apps on it can open and take input while the keyboard stays where the user is. */
+    static boolean leavesFocus(android.view.Display display) {
+        int both = 1 << 11 | 1 << 12; // Display.FLAG_OWN_FOCUS, FLAG_STEAL_TOP_FOCUS_DISABLED
+        return (display.getFlags() & both) == both;
+    }
+
+    static DisplayManager manager() throws ReflectiveOperationException {
+        Constructor<DisplayManager> c = DisplayManager.class.getDeclaredConstructor(Context.class);
+        c.setAccessible(true);
+        return c.newInstance(shellContext());
+    }
+
     /** Throws IllegalStateException with the reason, which Binder carries back to xdesx. */
     static VirtualDisplay create(String name, int width, int height, int dpi, Surface surface, float refreshRate) {
         try {
-            Constructor<DisplayManager> c = DisplayManager.class.getDeclaredConstructor(Context.class);
-            c.setAccessible(true);
-            DisplayManager dm = c.newInstance(shellContext());
+            DisplayManager dm = manager();
             VirtualDisplay d = refreshRate > 0 ? createAtRate(dm, name, width, height, dpi, surface, refreshRate) : null;
             if (d == null) d = dm.createVirtualDisplay(name, width, height, dpi, surface, flags(name));
             if (d == null) throw new IllegalStateException(ShellText.code(ShellText.NO_DISPLAY_MADE));

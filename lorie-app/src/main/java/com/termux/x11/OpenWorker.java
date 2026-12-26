@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package dev.xdesx.mcplab;
+package com.termux.x11;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
-import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.VirtualDisplay;
@@ -12,12 +11,10 @@ import android.media.ImageReader;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Display;
 import android.view.InputDevice;
-import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityEvent;
@@ -37,8 +34,8 @@ import java.util.concurrent.TimeoutException;
 
 /** One app on one muted screen that nobody sees and that never takes the focus. A process of its own: when it ends for
  *  any reason its screen goes with it, and the sound guard, whose stdin it holds, gives the app its sound back. */
-@androidx.annotation.RequiresApi(37)
-public final class Worker {
+@androidx.annotation.RequiresApi(34)
+public final class OpenWorker {
     /** Ends the session, the code goes to the client. */
     private static final class Fault extends Exception {
         Fault(String code) { super(code); }
@@ -47,7 +44,7 @@ public final class Worker {
     private final String pkg;
     private final HandlerThread thread = new HandlerThread("xdesx-worker");
     private final AppPage.Refs refs = new AppPage.Refs();
-    private Object tasks, input;
+    private InputInjector injector;
     private UiAutomation ui;
     private VirtualDisplay display;
     private ImageReader sink;
@@ -59,19 +56,9 @@ public final class Worker {
     private AppPage last;
     private java.lang.Process sound;
 
-    private Worker(String pkg) { this.pkg = pkg; }
+    private OpenWorker(String pkg) { this.pkg = pkg; }
 
-    private static String exec(String... args) throws Exception {
-        java.lang.Process p = new ProcessBuilder(args).redirectErrorStream(true).start();
-        String result = new String(p.getInputStream().readAllBytes()).trim();
-        p.waitFor();
-        return result;
-    }
-
-    private static Object service(String type, String name) throws Exception {
-        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
-        return Class.forName(type + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
-    }
+    private static String exec(String... args) { return InjectorService.exec(10_000, args)[1].trim(); }
 
     private void mute() throws Exception {
         sound = OpenInterface.guard("start", pkg).start();
@@ -115,21 +102,17 @@ public final class Worker {
     /** This app's tasks of the phone's owner, the one used last first. */
     private List<Task> tasks() throws Exception {
         List<Task> found = new java.util.ArrayList<>();
-        for (Object info : (List<?>) tasks.getClass().getMethod("getAllRootTaskInfos").invoke(tasks)) {
+        for (Object info : TaskMover.allRoots(TaskMover.taskManager())) {
             Class<?> c = info.getClass();
-            ComponentName base = (ComponentName) c.getField("baseActivity").get(info);
-            if (base == null || !pkg.equals(base.getPackageName()) || c.getField("userId").getInt(info) != 0) continue;
+            // belongsTo: a closed app can leave its task behind without an activity
+            if (!TaskMover.hasBasePackage(info, pkg) || !TaskMover.belongsTo(info, pkg) || c.getField("userId").getInt(info) != 0) continue;
             Task t = new Task();
             t.task = c.getField("taskId").getInt(info);
             t.display = c.getField("displayId").getInt(info);
-            t.visible = c.getField("visible").getBoolean(info);
+            t.visible = TaskMover.visible(info);
             found.add(t);
         }
         return found;
-    }
-
-    private void take(Task t) throws Exception {
-        tasks.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class).invoke(tasks, t.task, id);
     }
 
     /** The app's task to go on with, null for a new one. Never one the user is looking at. */
@@ -141,9 +124,8 @@ public final class Worker {
                 if (best == null) best = t;
             } else {
                 // A window on the xdesx desktop may be taken back unless the user is working in it.
-                Display on = IsolatedDisplay.manager().getDisplay(t.display);
-                String focus = exec("sh", "-c", "dumpsys window | grep -m1 mTopFocusedDisplayId=").replaceAll("\\D", "");
-                if (on == null || !on.getName().startsWith("Xdesx Window ") || focus.equals("" + t.display))
+                Display on = AppDisplay.manager().getDisplay(t.display);
+                if (on == null || !on.getName().startsWith(AppDisplay.WINDOW_PREFIX) || TaskMover.focusedDisplay() == t.display)
                     throw new Fault("APP_IN_USE");
                 // Only one can be taken, and the sound of the other would go too
                 if (best != null && best.display != Display.DEFAULT_DISPLAY) throw new Fault("APP_IN_USE");
@@ -165,23 +147,27 @@ public final class Worker {
         }
     }
 
-    private void launch(Task old, String url) throws Exception {
+    private void launch(Task old, String url, JSONObject give) throws Exception {
         if (old != null) {
-            take(old);
+            TaskMover.moveTo(TaskMover.taskManager(), old.task, id);
             if (old.display != Display.DEFAULT_DISPLAY) taken = true;
         }
-        if (old == null || !url.isEmpty()) {
+        if (old == null || !url.isEmpty() || give != null) {
             List<String> am = new java.util.ArrayList<>(List.of("am", "start", "--user", "0", "--display", "" + id));
             // NEW_TASK and EXCLUDE_FROM_RECENTS, and MULTIPLE_TASK when there is no task to go on with
             am.addAll(List.of("-f", old == null ? "0x18800000" : "0x10800000"));
-            if (url.isEmpty()) {
+            if (give != null) {
+                boolean send = give.getString("action").equals("android.intent.action.SEND");
+                am.addAll(List.of("-a", give.getString("action"), "-t", give.getString("type"), "-n", give.getString("component")));
+                am.addAll(send ? List.of("--eu", "android.intent.extra.STREAM", give.getString("uri")) : List.of("-d", give.getString("uri")));
+            } else if (url.isEmpty()) {
                 String found = exec("cmd", "package", "resolve-activity", "--brief", "--user", "0",
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg);
                 String component = found.substring(found.lastIndexOf('\n') + 1).trim();
                 if (!component.startsWith(pkg + "/")) throw new Fault("CANNOT_OPEN");
                 am.addAll(List.of("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", component));
             } else am.addAll(List.of("-a", "android.intent.action.VIEW", "-d", url, "-p", pkg));
-            if (exec(am.toArray(new String[0])).contains("Error")) throw new Fault(url.isEmpty() ? "CANNOT_OPEN" : "CANNOT_OPEN_URL");
+            if (exec(am.toArray(new String[0])).contains("Error")) throw new Fault(give != null ? "CANNOT_OPEN_FILE" : url.isEmpty() ? "CANNOT_OPEN" : "CANNOT_OPEN_URL");
         }
         // The first window is often a splash screen. Go on once there is something to read.
         for (long end = SystemClock.uptimeMillis() + 10000; ; ) {
@@ -189,7 +175,7 @@ public final class Worker {
             AccessibilityNodeInfo root = root();
             if (root != null && (!pkg.contentEquals(root.getPackageName()) || !new AppPage(root, new AppPage.Refs()).rows.isEmpty())) return;
             if (SystemClock.uptimeMillis() > end) {
-                if (root == null) throw new Fault("NO_WINDOW");
+                if (root == null) throw new Fault(noWindow());
                 return; // drawn without controls, a game for example: an image still shows it
             }
         }
@@ -221,12 +207,15 @@ public final class Worker {
 
     private static JSONObject error(String code) throws Exception { return new JSONObject().put("error", code); }
 
+    /** Some systems put every screen to sleep with the phone's, Android 17 on the emulator for one. The app waits there. */
+    private String noWindow() { return display.getDisplay().getState() == Display.STATE_OFF ? "SCREEN_OFF" : "NO_WINDOW"; }
+
     private JSONObject see(boolean all) throws Exception {
         if (!sound.isAlive()) throw new Fault("SOUND_FAILED");
         AccessibilityNodeInfo root = root();
         if (root == null) {
             if (tasks().stream().noneMatch(t -> t.display == id)) throw new Fault("APP_CLOSED");
-            return error("NO_WINDOW");
+            return error(noWindow());
         }
         // Another app or a system dialog in front. Its content is not the agent's to read, "back" leaves it.
         if (!pkg.contentEquals(root.getPackageName())) {
@@ -239,25 +228,20 @@ public final class Worker {
         return view;
     }
 
-    private void inject(InputEvent e) throws Exception {
-        InputEvent.class.getMethod("setDisplayId", int.class).invoke(e, id);
-        input.getClass().getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, e, 0);
-    }
-
     private void key(int code) throws Exception {
         long now = SystemClock.uptimeMillis();
         for (int action = 0; action < 2; action++)
-            inject(new KeyEvent(now, now + action, action, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD));
+            injector.send(new KeyEvent(now, now + action, action, code, 0, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), id);
     }
 
-    private void tap(int x, int y) throws Exception {
+    private void tap(int x, int y, boolean hold) throws Exception {
         long now = SystemClock.uptimeMillis();
         for (int action = 0; action < 2; action++) {
-            MotionEvent e = MotionEvent.obtain(now, now + 50 * action, action, x, y, 0);
+            MotionEvent e = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0);
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            inject(e);
+            injector.send(e, id);
             e.recycle();
-            Thread.sleep(50);
+            Thread.sleep(hold && action == 0 ? 1000 : 50); // longer than Android's own long press
         }
     }
 
@@ -278,6 +262,7 @@ public final class Worker {
     /** Null when done, or why not. */
     private String act(String op, JSONObject in) throws Exception {
         AccessibilityNodeInfo root = root();
+        boolean hold = in.optBoolean("hold");
         if (op.equals("back")) { key(KeyEvent.KEYCODE_BACK); return null; }
         if (root == null || !pkg.contentEquals(root.getPackageName())) return "PAGE_CHANGED";
         if (op.equals("key")) {
@@ -293,7 +278,7 @@ public final class Worker {
         if (op.equals("click") && in.has("x")) {
             int x = in.getInt("x"), y = in.getInt("y");
             if (x < 0 || y < 0 || x >= sink.getWidth() || y >= sink.getHeight()) return "OUTSIDE";
-            tap(x, y);
+            tap(x, y, hold);
             return null;
         }
         AppPage now = new AppPage(root, refs);
@@ -303,14 +288,15 @@ public final class Worker {
             row = now.rows.get(in.getInt("ref"));
             if (old == null || !old.still(row)) return "PAGE_CHANGED";
         } else if ((row = now.list()) == null) return "NOTHING_TO_SCROLL";
-        if (!row.does.contains(op)) return "CANNOT_" + op.toUpperCase(java.util.Locale.ROOT);
+        String need = hold ? "hold" : op;
+        if (!row.does.contains(need)) return "CANNOT_" + need.toUpperCase(java.util.Locale.ROOT);
         if (op.equals("type")) {
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, in.getString("text"));
             row.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             return row.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) ? null : "REFUSED";
         }
-        boolean done = row.node.performAction(op.equals("click") ? AccessibilityNodeInfo.ACTION_CLICK
+        boolean done = row.node.performAction(hold ? AccessibilityNodeInfo.ACTION_LONG_CLICK : op.equals("click") ? AccessibilityNodeInfo.ACTION_CLICK
                 : in.optBoolean("prev") ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
         return done ? null : op.equals("scroll") ? "END" : "REFUSED";
     }
@@ -336,11 +322,25 @@ public final class Worker {
         } catch (IllegalStateException closed) { /* the session ended */ }
     }
 
+    /** Until one of the words is on the page. False when none came, or another app is in front. */
+    private boolean await(org.json.JSONArray words) throws Exception {
+        for (long end = SystemClock.uptimeMillis() + 15000; ; Thread.sleep(300)) {
+            AccessibilityNodeInfo root = root();
+            if (root != null) {
+                if (!pkg.contentEquals(root.getPackageName())) return false;
+                if (new AppPage(root, new AppPage.Refs()).shows(words)) { settle(); return true; }
+            }
+            if (SystemClock.uptimeMillis() > end) return false;
+        }
+    }
+
     private JSONObject execute(JSONObject in) throws Exception {
         String op = in.getString("op");
         boolean look = op.equals("see");
         String refused = look || op.equals("open") ? null : act(op, in);
         if (!look) settle();
+        org.json.JSONArray words = in.optJSONArray("wait");
+        if (refused == null && words != null && !await(words)) refused = "TEXT_NOT_SEEN";
         JSONObject view = see(in.optBoolean("all"));
         if (refused != null && !view.has("error")) view.put("error", refused);
         if (in.optBoolean("image")) {
@@ -355,17 +355,19 @@ public final class Worker {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         JSONObject request = new JSONObject(in.readLine());
         try {
-            tasks = service("android.app.IActivityTaskManager", "activity_task");
-            input = service("android.hardware.input.IInputManager", "input");
+            injector = new InputInjector(null);
             Task old = open();
             mute();
             thread.start();
             connect();
             sink = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
             sink.setOnImageAvailableListener(this::drawn, new Handler(thread.getLooper()));
-            display = IsolatedDisplay.create("Xdesx Window dev.xdesx.agent/" + pkg, width, height, dpi, sink.getSurface());
+            display = AppDisplay.create(AppDisplay.AGENT_PREFIX + pkg, width, height, dpi, sink.getSurface(), 0);
             id = display.getDisplay().getDisplayId();
-            launch(old, request.optString("url"));
+            if (!AppDisplay.leavesFocus(display.getDisplay())) throw new Fault("NO_SCREEN"); // a phone that ignores the flags
+            // As on the desktop's own windows, so that a later move there changes nothing for the app.
+            AppDisplay.followWindowOrientation(id);
+            launch(old, request.optString("url"), request.optJSONObject("give"));
             JSONObject first = execute(request).put("display", id);
             if (taken) first.put("taken", true);
             System.out.println(first);
@@ -396,10 +398,8 @@ public final class Worker {
     public static void main(String[] args) {
         int code = 1;
         try {
-            if (android.os.Build.VERSION.SDK_INT != 37 || android.os.Process.myUid() != 2000 || !PlatformPackage.valid(args[0]))
-                throw new Fault("UNSUPPORTED");
             Looper.prepareMainLooper();
-            new Worker(args[0]).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+            new OpenWorker(args[0]).run(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             code = 0;
         } catch (Fault fault) {
             System.err.println("FAULT " + fault.getMessage());

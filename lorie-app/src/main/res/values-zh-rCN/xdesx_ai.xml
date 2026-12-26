@@ -7,7 +7,7 @@
     <string name="ai_running">正在操作 %1$s</string>
     <string name="ai_intro">连通内置 Ubuntu 和安卓：Agent 可以在你看不见的静音屏幕上操作白名单内的安卓应用，不影响你正在用的屏幕，也可以把 Linux 文件打开到 xdesx 桌面。关闭后全部停止，白名单会保留。</string>
     <string name="ai_offline">等待内置 Ubuntu 和 xdesx 无线调试服务。两者就绪后会自动接通。</string>
-    <string name="ai_unsupported">此版本的开放平台仅支持 Android 17。</string>
+    <string name="ai_unsupported">开放平台需要 Android 14 及以上。</string>
     <string name="ai_apps">应用白名单</string>
     <string name="ai_allowed_count">已添加 %1$d</string>
     <string name="ai_allow_note">白名单只管安卓应用，空着时 Agent 不能操作任何安卓应用。加入后，内置 Ubuntu 中的程序和通过 SSH 登录的客户端都可以直接操作该应用，包括读取内容、点击、输入和截图，不再逐次确认。移除会立即停止正在进行的操作。</string>

@@ -1402,7 +1402,7 @@ final class BuiltinLinux {
 
     /** Share one skill without modifying any agent's per-user configuration. */
     private void writeOpenInterface() throws IOException {
-        if (!xdesx() && !"io.github.n2ray.xdesx.aipreview".equals(c.getPackageName())) return;
+        if (!xdesx()) return;
         writeAsset("xdesx");
         try (InputStream skill = c.getAssets().open("xdesx/SKILL.md")) {
             writeGuestFile("usr/local/share/xdesx/SKILL.md", new String(readAll(skill), StandardCharsets.UTF_8), 0644);

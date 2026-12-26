@@ -228,6 +228,12 @@ final class InputInjector {
         inject.invoke(inputManager, e, 0);
     }
 
+    /** One event for any display. */
+    void send(InputEvent e, int displayId) throws ReflectiveOperationException {
+        (e instanceof KeyEvent ? setDisplayKey : setDisplayMotion).invoke(e, displayId);
+        inject.invoke(inputManager, e, 0);
+    }
+
     private void mouse(int action, int actionButton, float vScroll, float hScroll) throws ReflectiveOperationException {
         MotionEvent.PointerProperties p = new MotionEvent.PointerProperties();
         p.id = 0;

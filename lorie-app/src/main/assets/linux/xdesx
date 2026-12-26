@@ -8,6 +8,7 @@ import hmac
 import socket
 import struct
 import configparser
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -115,6 +116,7 @@ def linux_apps(query):
 
 
 def share(src):
+    """Puts a file where Android apps can be given it, returns its name there."""
     if not SHARE.is_dir():
         raise Error("SHARE_OFFLINE")
     if not stat.S_ISREG(src.lstat().st_mode) or src.name.startswith("."):
@@ -125,14 +127,16 @@ def share(src):
         try:
             output = dest.open("xb")
         except FileExistsError:
-            raise Error("ALREADY_EXISTS")
+            if not filecmp.cmp(src, dest, shallow=False):
+                raise Error("ALREADY_EXISTS")
+            return dest.name
         try:
             with output:
                 shutil.copyfileobj(reader, output)
         except BaseException:
             dest.unlink(missing_ok=True)
             raise
-    return {"copy": str(dest), "bytes": dest.stat().st_size, "androidPicker": "xdesx"}
+    return dest.name
 
 
 LIMIT = 40
@@ -154,9 +158,14 @@ def apps(query):
 
 def show(what):
     path = Path(what).expanduser()
-    if not path.exists():
+    if path.exists():
+        path = path.resolve()
+    elif not what.endswith(".desktop"):
         return android({"op": "show", "session": what})
-    path = path.resolve()
+    elif any(app["id"] == what for app in linux_apps("")):
+        path = what
+    else:
+        raise Error("NO_LINUX_APP")
     # The desktop opens it, wherever this runs: an SSH login has no screen.
     result = android({"op": "file", "path": str(path)})
     return {"waiting" if result.get("waiting") else "shown": str(path)}
@@ -185,7 +194,8 @@ def target(text):
 
 def command(argv):
     parser = argparse.ArgumentParser(prog="xdesx", epilog="Every command prints one line of JSON. A page is a list of rows: "
-        "\"text\", or [REF, \"text\", \"what it takes\"] for a control. After the first page only new and changed rows come.",
+        "\"text\", or [REF, \"text\", \"what it takes\"] for a control. After the first page only new and changed rows come. "
+        "Guide for agents: /usr/local/share/xdesx/SKILL.md",
         description="Work allowed Android apps on a hidden, muted screen, from the built-in Ubuntu.")
     sub = parser.add_subparsers(dest="op", required=True, metavar="COMMAND")
 
@@ -193,16 +203,24 @@ def command(argv):
         p = sub.add_parser(name, help=text, description=text)
         for arg in args:
             p.add_argument(arg)
+        if name in ("open", "see", "click", "key"):
+            p.add_argument("--wait", action="append", metavar="TEXT",
+                           help="answer once TEXT is on the page, or after 15 seconds; repeat it for any of several")
         return p
     add("status", "is the phone reachable, how many apps are allowed, and the running session")
     add("apps", "allowed Android apps and installed Linux apps").add_argument("filter", nargs="?", default="")
     p = add("open", "start a session with an allowed Android app, by package name", "app")
-    p.add_argument("--url", default="", help="a link for the app to open")
+    given = p.add_mutually_exclusive_group()
+    given.add_argument("--url", default="", help="a link for the app to open")
+    given.add_argument("--file", type=Path, help="a file to share into the app")
+    p.add_argument("--as", metavar="NAME", help="with --file: which of the app's ways to take it, after CHOOSE_TARGET")
     p.add_argument("--image", action="store_true", help="also save a picture of the screen")
     p = add("see", "what changed on the page", "session")
     p.add_argument("--all", action="store_true", help="the whole page")
     p.add_argument("--image", action="store_true", help="also save a picture of the screen")
-    add("click", "tap a control, or a point of the picture", "session").add_argument("target", type=target, metavar="REF|X,Y")
+    p = add("click", "tap a control, or a point of the picture", "session")
+    p.add_argument("target", type=target, metavar="REF|X,Y")
+    p.add_argument("--hold", action="store_true", help="a long press")
     p = add("type", "replace the text of a field", "session")
     p.add_argument("ref", type=int)
     p.add_argument("text", help="- reads it from standard input")
@@ -210,31 +228,24 @@ def command(argv):
         "key", choices=["enter", "tab", "escape", "delete", "up", "down", "left", "right"])
     p = add("scroll", "scroll a list, the largest one without REF", "session")
     p.add_argument("ref", type=int, nargs="?")
-    p.add_argument("direction", nargs="?", choices=["next", "prev"], default="next")
+    p.add_argument("--prev", action="store_true", help="back, towards the start")
     add("back", "Android's Back", "session")
-    add("show", "move the session's app to the xdesx desktop for the user, or open a Linux file there", "what")
+    add("show", "move the session's app to the xdesx desktop for the user, or open a Linux file or app (ID.desktop) there", "what")
     add("close", "end the session and close its app", "session")
-    add("share", "copy a file to /mnt/xdesx, where Android's file picker finds it under xdesx").add_argument("file", type=Path)
     return {k: v for k, v in vars(parser.parse_args(argv)).items() if v is not None}
 
 
 def main(argv):
-    # "scroll SESSION prev": the list may be left out
-    if len(argv) == 3 and argv[0] == "scroll" and argv[2] in ("next", "prev"):
-        request = {"op": "scroll", "session": argv[1], "direction": argv[2]}
-    else:
-        request = command(argv)
+    request = command(argv)
     op = request["op"]
     if op == "apps":
         return apps(request["filter"])
-    if op == "share":
-        return share(request["file"])
     if op == "show":
         return show(request["what"])
+    if op == "open" and "file" in request:
+        request["file"] = share(request["file"])
     if op == "click":
         request.update(request.pop("target"))
-    if op == "scroll":
-        request["prev"] = request.pop("direction") == "prev"
     if op == "type" and request["text"] == "-":
         request["text"] = sys.stdin.read()
     return save_picture(android(request))

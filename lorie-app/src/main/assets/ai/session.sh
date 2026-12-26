@@ -40,7 +40,7 @@ restore(){
       n=0
       while playing; do
         n=$((n+1))
-        [ "$n" != 15 ] || am stop-app --user 0 "$pkg" >/dev/null 2>&1
+        [ "$n" != 15 ] || am stop-app --user 0 "$pkg" >/dev/null 2>&1 || am force-stop --user 0 "$pkg"
         [ "$n" -lt 40 ] || fail STILL_PLAYING
         sleep 0.2
       done
