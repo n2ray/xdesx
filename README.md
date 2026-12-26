@@ -30,7 +30,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 2. Connect a monitor or tap **More → Use desktop on phone**.
 3. For Linux apps, open **X** at the top left of the desktop. Click the gear at the bottom of the menu, then **Ubuntu / Linux → Install Ubuntu**.
 
-**Upgrading to [1.2.0](https://github.com/n2ray/xdesx/releases/tag/v1.2.0)?** Save your work and install over the existing app. The current session ends, but your data and Ubuntu installation stay. Reopen xdesx if the desktop does not restart. Update the Android receiver separately if you use it.
+**Upgrading to [1.3.0](https://github.com/n2ray/xdesx/releases/tag/v1.3.0)?** Save your work and install over the existing app. The current session ends, but your data and Ubuntu installation stay. Open xdesx once afterwards. An Android receiver on 1.2.0 or later needs no update.
 
 **HyperOS** Enable **USB debugging (Security settings)** when prompted. Adding xdesx to Game Turbo can reduce video stutter caused by CPU throttling.
 

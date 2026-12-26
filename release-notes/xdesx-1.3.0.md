@@ -8,7 +8,9 @@
 
 白名单用来防止误操作，挡不住恶意程序，请只运行你信任的 Agent。一次只能操作一个应用，暂不支持双指缩放等多指手势。
 
-升级前请先保存工作。在手机上用 `xdesx.apk` 覆盖安装，无需卸载或重装 Ubuntu。
+**Mac 屏幕共享**　修复了部分手机上勾选「记住密码」后，指纹验证通过却提示密码没有保存的问题。已录入指纹的手机，保存和使用密码时改为只用指纹验证。
+
+**升级**　请先保存工作，再在手机上用 `xdesx.apk` 覆盖安装，不要先卸载。桌面和正在运行的 Linux 程序会关闭，应用数据和 Ubuntu 会保留。装好后从手机主屏幕打开一次 xdesx。使用 1.2.0 的 Android 接收端无需更新。不用开放平台时，保持关闭即可，其他功能照旧，仍支持 Android 11 及以上。
 
 [用法](https://github.com/n2ray/xdesx/blob/v1.3.0/MANUAL.zh-CN.md#6-让-agent-操作-android-应用) · [安全说明](https://github.com/n2ray/xdesx/blob/v1.3.0/docs/security.md#开放平台) · [完整改动](https://github.com/n2ray/xdesx/compare/v1.2.1...v1.3.0)
 
@@ -22,6 +24,8 @@
 
 The list of allowed apps prevents mistakes. It does not stop malicious programs, so run only agents you trust. One app at a time. Gestures with several fingers, such as pinch to zoom, are not supported yet.
 
-Save your work before installing `xdesx.apk` over the existing app on your phone. You can keep your Ubuntu installation.
+**Mac screen sharing** — Fixed **Remember password** on phones where the fingerprint was accepted but the password was not kept. On phones with a fingerprint enrolled, saving and using the password now takes the fingerprint only.
+
+**Upgrading** — Save your work, then install `xdesx.apk` over the existing app on your phone. Do not uninstall first. The desktop and running Linux programs close, but your app data and Ubuntu stay. Open xdesx once from the home screen afterwards. Android receivers running 1.2.0 can stay on that version. If you do not need the open platform, leave it off. Everything else works as before, on Android 11 and later.
 
 [How to use it](https://github.com/n2ray/xdesx/blob/v1.3.0/MANUAL.md#6-let-an-agent-work-android-apps) · [Security notes](https://github.com/n2ray/xdesx/blob/v1.3.0/docs/security.md#the-open-platform) · [All changes](https://github.com/n2ray/xdesx/compare/v1.2.1...v1.3.0)

@@ -8,10 +8,13 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyInfo;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.util.Log;
+
+import com.termux.x11.app.R;
 
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
@@ -23,18 +26,18 @@ import java.util.concurrent.Executor;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * A Mac password kept only if the user asked for it, and only encrypted: an AES-GCM key per Mac made in the
  * Android Keystore (in the phone's secure hardware, never readable by the app), usable for one operation after the
- * user proves it is them with a strong biometric or the phone's own lock-screen credential. A new fingerprint or
- * face enrolled, or the lock screen removed, makes the key unusable: the saved password is then forgotten. What
- * the app stores is the ciphertext and its IV.
+ * user proves it is them with a strong biometric, or with the phone's own lock-screen credential where none is
+ * enrolled. A new fingerprint or face enrolled, or the lock screen removed, makes the key unusable: the saved
+ * password is then forgotten. What the app stores is the ciphertext and its IV.
  */
 public final class ScreenSharePasswords {
     private static final String TAG = ScreenShareSession.TAG, PREFS = "screenshare_secrets", KEYSTORE = "AndroidKeyStore";
-    private static final int AUTH = KeyProperties.AUTH_BIOMETRIC_STRONG | KeyProperties.AUTH_DEVICE_CREDENTIAL;
 
     public interface Result {
         /** The password (the caller clears it), or null with a reason (cancelled, failed, key gone). */
@@ -81,14 +84,21 @@ public final class ScreenSharePasswords {
         }
     }
 
-    private static SecretKey newKey(String hostId) throws Exception {
+    /**
+     * One or the other, never both: Android ties a key that takes both to the lock screen's identity, and refuses it
+     * after a good fingerprint where the fingerprints were enrolled under an earlier one (seen on HyperOS).
+     */
+    private static SecretKey newKey(Context c, String hostId) throws Exception {
+        BiometricManager b = c.getSystemService(BiometricManager.class);
+        boolean biometric = b != null && b.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            == BiometricManager.BIOMETRIC_SUCCESS;
         KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
         g.init(new KeyGenParameterSpec.Builder(alias(hostId), KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
-            .setUserAuthenticationParameters(0, AUTH)
+            .setUserAuthenticationParameters(0, biometric ? KeyProperties.AUTH_BIOMETRIC_STRONG : KeyProperties.AUTH_DEVICE_CREDENTIAL)
             .setInvalidatedByBiometricEnrollment(true)
             .build());
         return g.generateKey();
@@ -98,6 +108,14 @@ public final class ScreenSharePasswords {
         KeyStore ks = KeyStore.getInstance(KEYSTORE);
         ks.load(null);
         return (SecretKey) ks.getKey(alias(hostId), null);
+    }
+
+    /** What unlocks this key, as BiometricPrompt wants it. Keys made before 1.3.0 take both. */
+    private static int authenticators(SecretKey key) throws Exception {
+        int type = ((KeyInfo) SecretKeyFactory.getInstance(key.getAlgorithm(), KEYSTORE).getKeySpec(key, KeyInfo.class))
+            .getUserAuthenticationType();
+        return ((type & KeyProperties.AUTH_BIOMETRIC_STRONG) != 0 ? BiometricManager.Authenticators.BIOMETRIC_STRONG : 0)
+            | ((type & KeyProperties.AUTH_DEVICE_CREDENTIAL) != 0 ? BiometricManager.Authenticators.DEVICE_CREDENTIAL : 0);
     }
 
     /** Asks for the user's fingerprint or lock screen, then encrypts and stores the password (a copy of it). */
@@ -110,8 +128,9 @@ public final class ScreenSharePasswords {
         try {
             forget(activity, hostId);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, newKey(hostId));
-            prompt(activity, title, cipher, signal, result, c -> {
+            SecretKey k = newKey(activity, hostId);
+            cipher.init(Cipher.ENCRYPT_MODE, k);
+            prompt(activity, title, authenticators(k), cipher, signal, result, c -> {
                 byte[] plain = bytes(copy);
                 Arrays.fill(copy, (char) 0);
                 try {
@@ -147,7 +166,7 @@ public final class ScreenSharePasswords {
             if (k == null) throw new KeyPermanentlyInvalidatedException();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, k, new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
-            prompt(activity, title, cipher, signal, result, c -> {
+            prompt(activity, title, authenticators(k), cipher, signal, result, c -> {
                 byte[] plain = c.doFinal(Base64.decode(data, Base64.NO_WRAP));
                 try {
                     result.done(chars(plain), null);
@@ -167,14 +186,18 @@ public final class ScreenSharePasswords {
 
     private interface Use { void run(Cipher c) throws Exception; }
 
-    private static void prompt(Context activity, String title, Cipher cipher, CancellationSignal signal, Result result, Use use, Runnable cancelled) {
+    private static void prompt(Context activity, String title, int authenticators, Cipher cipher, CancellationSignal signal, Result result, Use use, Runnable cancelled) {
         Executor main = activity.getMainExecutor();
-        BiometricPrompt bp = new BiometricPrompt.Builder(activity)
+        BiometricPrompt.Builder bp = new BiometricPrompt.Builder(activity)
             .setTitle(title)
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
-                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            .build();
-        bp.authenticate(new BiometricPrompt.CryptoObject(cipher), signal, main,
+            .setAllowedAuthenticators(authenticators);
+        // Without the lock screen as a way in, Android wants a button of ours
+        if ((authenticators & BiometricManager.Authenticators.DEVICE_CREDENTIAL) == 0)
+            bp.setNegativeButton(activity.getString(R.string.xd_cancel), main, (dialog, which) -> {
+                if (cancelled != null) cancelled.run();
+                result.done(null, "cancelled");
+            });
+        bp.build().authenticate(new BiometricPrompt.CryptoObject(cipher), signal, main,
             new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
                     if (signal.isCanceled()) {

@@ -21,7 +21,7 @@ On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebo
 
 If xdesx cannot find a wireless debugging connection port, it keeps your pairing. Switch to another Wi-Fi network and tap **Retry wireless activation**. If Shizuku is running, tap **Use Shizuku instead** to grant access. When Shizuku is already authorized and running, xdesx can use it directly.
 
-**Upgrading to 1.2.0.** Save your work first. Install over the existing app to keep your data and Ubuntu environment. The current desktop session ends. If it does not restart, reopen xdesx from the phone’s home screen. The input service normally switches to the new version without pairing again. Update the Android receiver separately to sync scrolling preferences.
+**Upgrading to 1.3.0.** Save your work first. Install over the existing app to keep your data and Ubuntu environment. The current desktop session ends. Open xdesx once from the phone’s home screen afterwards. The input service normally switches to the new version without pairing again. If your Android receiver is older than 1.2.0, update it separately to sync scrolling preferences. The open platform is off by default. See section 6.
 
 **Updates.** Open **More → Check for updates → Download and install** when an update is available. Confirm the Android prompt. The first time, allow xdesx to install apps. By default, xdesx checks at most once a day when opened and notifies you once per release. Turn off **Check once a day** on the same page to check manually.
 
