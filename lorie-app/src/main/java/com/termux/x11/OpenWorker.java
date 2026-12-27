@@ -209,8 +209,12 @@ public final class OpenWorker {
 
     private static JSONObject error(String code) throws Exception { return new JSONObject().put("error", code); }
 
-    /** Some systems put every screen to sleep with the phone's, Android 17 on the emulator for one. The app waits there. */
-    private String noWindow() { return display.getDisplay().getState() == Display.STATE_OFF ? "SCREEN_OFF" : "NO_WINDOW"; }
+    /** Some systems put every screen to sleep with the phone's, Android 17 on the emulator for one. The app waits there.
+     *  HyperOS leaves this one on, and freezes the app on it. */
+    private String noWindow() throws Exception {
+        return display.getDisplay().getState() == Display.STATE_OFF
+                || AppDisplay.manager().getDisplay(Display.DEFAULT_DISPLAY).getState() != Display.STATE_ON ? "SCREEN_OFF" : "NO_WINDOW";
+    }
 
     private JSONObject see(boolean all) throws Exception {
         if (!sound.isAlive()) throw new Fault("SOUND_FAILED");
@@ -281,6 +285,7 @@ public final class OpenWorker {
     private String act(String op, JSONObject in) throws Exception {
         AccessibilityNodeInfo root = root();
         boolean hold = in.optBoolean("hold");
+        if (root == null && noWindow().equals("SCREEN_OFF")) return "SCREEN_OFF"; // a key would wait there for the app
         if (op.equals("back")) { key(KeyEvent.KEYCODE_BACK); return null; }
         if (root == null || !pkg.contentEquals(root.getPackageName())) return "PAGE_CHANGED";
         if (op.equals("key")) {
@@ -363,7 +368,7 @@ public final class OpenWorker {
         if (refused == null && words != null && !await(words)) refused = "TEXT_NOT_SEEN";
         JSONObject view = see(in.optBoolean("all"));
         if (refused != null && !view.has("error")) view.put("error", refused);
-        if (in.optBoolean("image")) {
+        if (in.optBoolean("image") && !"SCREEN_OFF".equals(view.optString("error"))) { // that picture would be an old one
             String jpeg = image();
             if (jpeg != null) view.put("jpeg", jpeg);
         }

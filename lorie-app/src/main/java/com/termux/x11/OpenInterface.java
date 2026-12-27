@@ -21,6 +21,7 @@ import java.io.OutputStreamWriter;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -30,6 +31,7 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
 import javax.crypto.Mac;
@@ -51,13 +53,16 @@ final class OpenInterface {
     private int asked;
     private volatile JSONObject allowed = new JSONObject();
     private volatile boolean closed;
+    /** One command at a time works on the session, in the order they came. */
+    private final ReentrantLock turn = new ReentrantLock(true);
 
     /** The running session. {@code fault} says why it ended, for the next command that names it. */
     private volatile Process worker;
     private volatile String pkg, fault;
     private volatile boolean restored;
     private boolean soundBack = true;
-    private String session = "", ended = "";
+    private volatile String session = "";
+    private String ended = "";
     private BufferedWriter commands;
     private BlockingQueue<String> pages;
     private Thread errors;
@@ -264,13 +269,13 @@ final class OpenInterface {
         return view;
     }
 
-    private JSONObject dispatch(JSONObject in) throws Exception {
-        if (worker != null && !worker.isAlive()) stop("closed");
-        String op = in.optString("op");
-        switch (op) {
+    /** What needs no turn, null for all else. */
+    private JSONObject about(JSONObject in) throws Exception {
+        switch (in.optString("op")) {
             case "status":
                 JSONObject status = new JSONObject().put("apps", allowed.length());
-                return worker == null ? status : status.put("session", session).put("app", pkg);
+                String now = session, running = pkg;
+                return worker == null || now.isEmpty() || running == null ? status : status.put("session", now).put("app", running);
             case "apps":
                 String filter = in.optString("filter").toLowerCase(Locale.ROOT);
                 JSONArray items = new JSONArray();
@@ -281,6 +286,35 @@ final class OpenInterface {
                         items.put(new JSONObject().put("id", name).put("name", label));
                 }
                 return new JSONObject().put("items", items);
+            default:
+                return null;
+        }
+    }
+
+    /** Null when the client did not wait for its turn: nobody would know that the command was done. */
+    private JSONObject inTurn(Socket client, JSONObject in) throws Exception {
+        if (!turn.tryLock()) {
+            JSONObject known = about(in);
+            if (known != null) return known;
+            turn.lock();
+        }
+        try {
+            if (closed) return null;
+            client.setSoTimeout(1);
+            try { if (client.getInputStream().read() < 0) return null; }
+            catch (SocketTimeoutException there) { /* it says nothing more, and waits */ }
+            return dispatch(in);
+        } finally {
+            turn.unlock();
+        }
+    }
+
+    private JSONObject dispatch(JSONObject in) throws Exception {
+        if (worker != null && !worker.isAlive()) stop("closed");
+        JSONObject known = about(in);
+        if (known != null) return known;
+        String op = in.optString("op");
+        switch (op) {
             case "file":
                 long before = showing;
                 showing = SystemClock.uptimeMillis() + 10_000;
@@ -332,13 +366,30 @@ final class OpenInterface {
         input.readFully(tag);
         if (!MessageDigest.isEqual(tag, sign(2, challenge, bytes))) return;
         JSONObject result;
-        try { result = dispatch(new JSONObject(new String(bytes, StandardCharsets.UTF_8))); }
+        try { result = inTurn(client, new JSONObject(new String(bytes, StandardCharsets.UTF_8))); }
         catch (org.json.JSONException invalid) { result = error("INVALID_REQUEST"); }
+        if (result == null) return;
         byte[] reply = result.toString().getBytes(StandardCharsets.UTF_8);
         if (reply.length > REPLY) reply = error("REPLY_TOO_LARGE").toString().getBytes(StandardCharsets.UTF_8);
         output.writeInt(reply.length);
         output.write(reply);
         output.write(sign(3, challenge, reply));
+    }
+
+    private void serve(ServerSocket listener) {
+        while (!closed) {
+            try (Socket client = listener.accept()) {
+                serve(client);
+            } catch (IOException lost) {
+                // A client that left or could not sign. The session goes on.
+            } catch (Exception | LinkageError failure) {
+                // Ends all of it, the app starts it anew. No message: it could quote a request.
+                android.util.Log.w("XdesxOpen", "failed: " + failure.getClass().getName());
+                closed = true;
+                halt("SESSION_ENDED");
+                try { listener.close(); } catch (IOException ignored) {}
+            }
+        }
     }
 
     /** @param taken runs when a session took back the app of a desktop window, which then has to close
@@ -374,15 +425,17 @@ final class OpenInterface {
             }, "xdesx-open-app");
             owner.setDaemon(true);
             owner.start();
-            while (!closed) {
-                try (Socket client = listener.accept()) {
-                    serve(client);
-                } catch (IOException lost) {
-                    // A client that left or could not sign. The session goes on.
-                }
+            // Several at once: while one command waits for a text, the others must get through the handshake
+            for (int i = 0; i < 7; i++) {
+                Thread more = new Thread(() -> serve(listener), "xdesx-open-client");
+                more.setDaemon(true);
+                more.start();
             }
+            serve(listener);
         } finally {
+            turn.lock();
             try { stop("closed"); } catch (IOException gone) { /* nobody to tell */ }
+            finally { turn.unlock(); }
         }
     }
 }

@@ -28,7 +28,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `scroll SESSION [编号]` 向后翻页，加 `--prev` 向前翻，不写编号就翻画面中央的列表，弹出的面板在前面时翻面板里的，`END` 表示到头。`back SESSION` 返回。
 - 页面没有可用控件（画布、游戏、网页图形）时，用 `see SESSION --image` 取截图，看图后用 `click SESSION X,Y` 按图上的像素点击。平时优先用编号，又快又准。
 - `drag SESSION X,Y X,Y` 按住从一点拖到另一点，用于滑块、地图和画布，坐标取自截图。可以接着写更多点（最多 50 个），手指依次经过，中间不抬起。加 `--hold` 先长按再拖，用于给列表或图标排序。滑块的位置常常不在 rows 里，拖完用 `see SESSION --image` 核对。普通列表翻页仍用 `scroll`。
-- 一次只有一个会话，断开 SSH 也会保留。`BUSY` 会给出现有会话编号：是自己留下的就接着用或 close，不确定就问用户。
+- 一次只有一个会话，断开 SSH 也会保留。命令逐条执行，前一条还在 `--wait` 时，后面的会排队等它，`status` 除外。`BUSY` 会给出现有会话编号：是自己留下的就接着用或 close，不确定就问用户。
 - 用户要接着用这个应用时用 `show SESSION`，应用原样移到 xdesx 桌面并恢复声音，会话随之结束。
 - `show 文件` 在桌面上打开 Linux 文件，`show 名称.desktop` 打开已装的 Linux 应用（名称取自 `apps` 的 id）。返回 `shown` 是已打开；返回 `waiting` 是用户正在使用桌面，没有打断：手机上有一条通知，用户点了才打开。告诉用户一声，不要重复 `show`。
 - 把 Linux 文件交给安卓应用：`open 应用 --file 文件`，相当于从 xdesx「分享」给它，应用只能读这一个文件。返回 `CHOOSE_TARGET` 时从 `targets` 里选一个，加 `--as "名称"` 再来一次。打开的是编辑或发送页，真正发出前按下面的规矩问用户。
@@ -45,7 +45,9 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `TAKEN_BY_USER`：用户自己打开了这个应用，会话已结束，声音已恢复。不要再打开，告诉用户做到哪一步，等用户说可以继续。
 - `USER_TYPING`：用户正在使用桌面，而 xdesx 的通知被关闭，文件没有打开。告诉用户文件在哪里。
 - `STOPPED_BY_USER`：用户按了停止。不要重新打开，除非用户再次要求。
-- `SCREEN_OFF`：手机熄屏了，而这台手机熄屏后应用会暂停。会话保留，请用户点亮屏幕后接着做。
+- `SCREEN_OFF`：手机熄屏了，系统让应用暂停了。会话保留，请用户点亮屏幕，再 `see SESSION --all` 看刚才的操作做了没有，然后接着做。
+- `NO_WINDOW`：应用没有画面或没有回应。过几秒 `see` 一次，仍然这样就 `close` 后重新 `open`。
+- `ANDROID_TIMEOUT`：手机没有按时回答，操作可能已经做了。先 `see SESSION --all` 看页面，不要直接重做。
 - `PAGE_CHANGED`：目标已经变了，看返回的新页面再决定，不要盲目重试。
 - `OTHER_APP`：前面是系统弹窗或另一个应用，可用 `back` 离开；需要授权或登录时交给用户。
 - `DESKTOP_NOT_RUNNING`：请用户先打开 xdesx 桌面，会话仍保留。
