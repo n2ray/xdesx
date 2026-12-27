@@ -183,7 +183,7 @@ xdesx open com.example.app --file report.pdf   # share a Linux file into the app
 
 **Current limits**
 
-- One app at a time, and only apps of the phone's main user. Apps that share the system's identity, such as Android Settings, cannot be muted on their own and are not supported.
+- One app at a time. A dual app is listed and allowed on its own, but cannot be given Linux files directly. Apps that share the system's identity, such as Android Settings, cannot be muted on their own and are not supported.
 - An agent can tap, long-press, type, scroll lists and drag along a path, for sliders and maps. Gestures with several fingers, such as pinch to zoom, are not supported. Games that need quick reactions are not a good fit.
 - An app that you are using or that is playing sound is left alone.
 - On some phones the app pauses when the screen goes off. The agent is told, and can go on when the screen is back on.

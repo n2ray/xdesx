@@ -2993,12 +2993,13 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         return new int[]{Integer.parseInt(size[0]),Integer.parseInt(size[1])};
     }
     /** Opens a window that takes over the app an agent worked. Null, or why not. */
-    static String showPlatformApp(XdesxActivity desktop,String pkg,int width,int height,boolean quiet) {
+    static String showPlatformApp(XdesxActivity desktop,String app,int width,int height,boolean quiet) {
         if (desktop==null || desktop.external<0 || desktop.switching || desktop.runtime==null || desktop.injector==null
                 || desktop.isFinishing()) return "DESKTOP_NOT_RUNNING";
         if (desktop.fullWindow!=null) return "DESKTOP_IS_FULLSCREEN";
-        int user=android.os.Process.myUserHandle().hashCode();
-        desktop.agentPackage=pkg;
+        String pkg=TaskMover.packageOf(app);
+        int user=TaskMover.userOf(app);
+        desktop.agentApp=app;
         desktop.agentShown=SystemClock.uptimeMillis();
         // An older window of the app would only be brought forward
         if (desktop.notificationWindow(pkg,user)!=null) return "WINDOW_ALREADY_OPEN";
@@ -3030,7 +3031,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
     }
     static final String USER_TYPING="USER_TYPING";
-    private String agentPackage;
+    private String agentApp;
     private long agentShown;
     /**
      * Used in the last seconds, or an Android window has the keyboard, whose keys do not pass here - other than the one
@@ -3038,8 +3039,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
      */
     private boolean inUse() {
         long last=LorieView.lastInput;
-        for (XdesxWindow window:windows.values()) if (window.ownsAndroidEditor() && !(agentPackage!=null && last<agentShown
-                && window.matchesNotification(agentPackage,android.os.Process.myUserHandle().hashCode()))) return true;
+        for (XdesxWindow window:windows.values()) if (window.ownsAndroidEditor() && !(agentApp!=null && last<agentShown
+                && window.matchesNotification(TaskMover.packageOf(agentApp),TaskMover.userOf(agentApp)))) return true;
         return SystemClock.uptimeMillis()-last<10_000;
     }
     /** @param quiet not while the user works on the desktop: a new window or tab would take the keyboard */

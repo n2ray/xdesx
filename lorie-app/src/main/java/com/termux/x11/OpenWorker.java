@@ -43,7 +43,7 @@ public final class OpenWorker {
         Fault(String code) { super(code); }
     }
 
-    private final String pkg;
+    private final String app, pkg, user;
     private final HandlerThread thread = new HandlerThread("xdesx-worker");
     private final AppPage.Refs refs = new AppPage.Refs();
     private InputInjector injector;
@@ -58,12 +58,16 @@ public final class OpenWorker {
     private AppPage last;
     private java.lang.Process sound;
 
-    private OpenWorker(String pkg) { this.pkg = pkg; }
+    private OpenWorker(String app) {
+        this.app = app;
+        pkg = TaskMover.packageOf(app);
+        user = "" + TaskMover.userOf(app);
+    }
 
     private static String exec(String... args) { return InjectorService.exec(10_000, args)[1].trim(); }
 
     private void mute() throws Exception {
-        sound = OpenInterface.guard("start", pkg).start();
+        sound = OpenInterface.guard("start", app).start();
         BufferedReader out = new BufferedReader(new InputStreamReader(sound.getInputStream()));
         String line = out.readLine();
         if (!"MUTED".equals(line)) throw new Fault(line == null || !line.matches("[A-Z_]+") ? "SOUND_FAILED" : line);
@@ -101,13 +105,13 @@ public final class OpenWorker {
         boolean visible;
     }
 
-    /** This app's tasks of the phone's owner, the one used last first. */
+    /** This app's tasks, the one used last first. Not those of its dual app. */
     private List<Task> tasks() throws Exception {
         List<Task> found = new java.util.ArrayList<>();
         for (Object info : TaskMover.allRoots(TaskMover.taskManager())) {
             Class<?> c = info.getClass();
             // belongsTo: a closed app can leave its task behind without an activity
-            if (!TaskMover.hasBasePackage(info, pkg) || !TaskMover.belongsTo(info, pkg) || c.getField("userId").getInt(info) != 0) continue;
+            if (!TaskMover.hasBasePackage(info, pkg) || !TaskMover.belongsTo(info, pkg) || c.getField("userId").getInt(info) != TaskMover.userOf(app)) continue;
             Task t = new Task();
             t.task = c.getField("taskId").getInt(info);
             t.display = c.getField("displayId").getInt(info);
@@ -155,7 +159,9 @@ public final class OpenWorker {
             if (old.display != Display.DEFAULT_DISPLAY) taken = true;
         }
         if (old == null || !url.isEmpty() || give != null) {
-            List<String> am = new java.util.ArrayList<>(List.of("am", "start", "--user", "0", "--display", "" + id));
+            List<String> am = new java.util.ArrayList<>(List.of("am", "start", "--user", user, "--display", "" + id));
+            // HyperOS asks which one is meant when an app has a dual app, whatever --user says. This tells it that is settled.
+            if (give != null || !url.isEmpty()) am.addAll(List.of("--ez", "android.intent.extra.xspace_userid_selected", "true"));
             // NEW_TASK and EXCLUDE_FROM_RECENTS, and MULTIPLE_TASK when there is no task to go on with
             am.addAll(List.of("-f", old == null ? "0x18800000" : "0x10800000"));
             if (give != null) {
@@ -163,7 +169,7 @@ public final class OpenWorker {
                 am.addAll(List.of("-a", give.getString("action"), "-t", give.getString("type"), "-n", give.getString("component")));
                 am.addAll(send ? List.of("--eu", "android.intent.extra.STREAM", give.getString("uri")) : List.of("-d", give.getString("uri")));
             } else if (url.isEmpty()) {
-                String found = exec("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                String found = exec("cmd", "package", "resolve-activity", "--brief", "--user", user,
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", pkg);
                 String component = found.substring(found.lastIndexOf('\n') + 1).trim();
                 if (!component.startsWith(pkg + "/")) throw new Fault("CANNOT_OPEN");
@@ -387,7 +393,7 @@ public final class OpenWorker {
             connect();
             sink = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
             sink.setOnImageAvailableListener(this::drawn, new Handler(thread.getLooper()));
-            display = AppDisplay.create(AppDisplay.AGENT_PREFIX + pkg, width, height, dpi, sink.getSurface(), 0);
+            display = AppDisplay.create(AppDisplay.AGENT_PREFIX + app, width, height, dpi, sink.getSurface(), 0);
             id = display.getDisplay().getDisplayId();
             if (!AppDisplay.leavesFocus(display.getDisplay())) throw new Fault("NO_SCREEN"); // a phone that ignores the flags
             // As on the desktop's own windows, so that a later move there changes nothing for the app.

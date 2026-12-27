@@ -213,7 +213,7 @@ def command(argv):
         return p
     add("status", "is the phone reachable, how many apps are allowed, and the running session")
     add("apps", "allowed Android apps and installed Linux apps").add_argument("filter", nargs="?", default="")
-    p = add("open", "start a session with an allowed Android app, by package name", "app")
+    p = add("open", "start a session with an allowed Android app, by its id in the answer of apps", "app")
     given = p.add_mutually_exclusive_group()
     given.add_argument("--url", default="", help="a link for the app to open")
     given.add_argument("--file", type=Path, help="a file to share into the app")

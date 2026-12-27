@@ -11,10 +11,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.UserManager;
 import android.system.Os;
 import android.system.OsConstants;
 
@@ -54,11 +58,12 @@ final class OpenPlatform {
 
     static final class Entry {
         final AppCatalog.App item;
-        final String pkg, label;
-        Entry(AppCatalog.App item) {
+        /** The package, with "@USER" for a dual app or one of a work profile. */
+        final String id, label;
+        Entry(AppCatalog.App item, String label) {
             this.item = item;
-            pkg = item.packageName;
-            label = item.label.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
+            this.label = label;
+            id = item.inOtherProfile() ? item.packageInUser() : item.packageName;
         }
     }
 
@@ -71,7 +76,7 @@ final class OpenPlatform {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, Entry> catalog = new LinkedHashMap<>();
     private final Set<String> selected;
-    private boolean enabled, scanning, loaded, ready;
+    private boolean enabled, scanning, again, loaded, ready;
     private ParcelFileDescriptor link;
     private Entry current;
     private Runnable listener;
@@ -87,6 +92,7 @@ final class OpenPlatform {
         }, new IntentFilter(STOP), Context.RECEIVER_NOT_EXPORTED);
         enabled = choices.getBoolean("enabled", false);
         if (enabled) refreshApps();
+        watchApps();
         Thread thread = new Thread(this::run, "xdesx-platform");
         thread.setDaemon(true);
         thread.start();
@@ -100,9 +106,16 @@ final class OpenPlatform {
     synchronized boolean enabled() { return enabled; }
     synchronized boolean ready() { return ready; }
     synchronized boolean loading() { return !loaded; }
-    synchronized int selectedCount() { return selected.size(); }
-    synchronized boolean allowed(Entry app) { return selected.contains(app.pkg); }
-    synchronized List<Entry> apps() { return new ArrayList<>(catalog.values()); }
+        synchronized int selectedCount() {
+        return loaded ? (int) catalog.values().stream().filter(this::allowed).count() : selected.size();
+    }
+    synchronized boolean allowed(Entry app) { return selected.contains(app.id); }
+    /** Those allowed first, each part by name. */
+    synchronized List<Entry> apps() {
+        List<Entry> all = new ArrayList<>(catalog.values());
+        all.sort(java.util.Comparator.comparing(entry -> !allowed(entry)));
+        return all;
+    }
 
     synchronized void enable(boolean on) {
         if (enabled == on) return;
@@ -114,7 +127,7 @@ final class OpenPlatform {
     }
 
     synchronized void allow(Entry app, boolean on) {
-        if (on ? selected.add(app.pkg) : selected.remove(app.pkg)) save();
+        if (on ? selected.add(app.id) : selected.remove(app.id)) save();
     }
 
     synchronized void clear() {
@@ -147,21 +160,59 @@ final class OpenPlatform {
     // ---- the apps
 
     /** Settings and the like share the system's identity, which cannot be muted. */
-    private boolean ownIdentity(String pkg) {
-        try { return app.getPackageManager().getPackageUid(pkg, 0) >= 10000; }
-        catch (PackageManager.NameNotFoundException gone) { return false; }
+    private boolean ownIdentity(AppCatalog.App item) {
+        try {
+            return app.getSystemService(LauncherApps.class)
+                    .getApplicationInfo(item.packageName, 0, item.userHandle()).uid % 100000 >= 10000;
+        } catch (PackageManager.NameNotFoundException | RuntimeException goneOrLocked) { return false; }
     }
 
-    synchronized void refreshApps() {
-        if (scanning) return;
+    /** Apps come and go while the list is open or an agent asks for it. */
+    private void watchApps() {
+        app.getSystemService(LauncherApps.class).registerCallback(new LauncherApps.Callback() {
+            private final Runnable scan = () -> { synchronized (OpenPlatform.this) { if (loaded) refreshApps(false); } };
+            private void changed() { ui.removeCallbacks(scan); ui.postDelayed(scan, 1000); } // an update sends several
+            @Override public void onPackageRemoved(String pkg, UserHandle user) {
+                synchronized (OpenPlatform.this) {
+                    if (selected.remove(user.equals(Process.myUserHandle()) ? pkg : pkg + "@" + user.hashCode())) save();
+                }
+                changed();
+            }
+            @Override public void onPackageAdded(String pkg, UserHandle user) { changed(); }
+            @Override public void onPackageChanged(String pkg, UserHandle user) { changed(); }
+            @Override public void onPackagesAvailable(String[] pkgs, UserHandle user, boolean replacing) { changed(); }
+            @Override public void onPackagesUnavailable(String[] pkgs, UserHandle user, boolean replacing) { changed(); }
+        }, ui);
+    }
+
+    /** An app of a profile that is there but locked or paused is not gone. */
+    private boolean away(String id) {
+        if (id.indexOf('@') < 0) return false;
+        UserManager users = app.getSystemService(UserManager.class);
+        for (UserHandle user : users.getUserProfiles())
+            if (user.hashCode() == TaskMover.userOf(id)) return !users.isUserUnlocked(user);
+        return false;
+    }
+
+    void refreshApps() { refreshApps(true); }
+
+    /** @param forget takes apps that are gone off the list. Not while others are being updated: one may be missing just now. */
+    private synchronized void refreshApps(boolean forget) {
+        if (scanning) { again = true; return; }
         scanning = true;
         new Thread(() -> {
             Map<String, Entry> fresh = new LinkedHashMap<>();
             try {
-                for (AppCatalog.App item : AppCatalog.get(app).scan()) {
-                    String pkg = item.packageName;
-                    if (!item.inOtherProfile() && !pkg.startsWith("io.github.n2ray.xdesx") && ownIdentity(pkg))
-                        fresh.putIfAbsent(pkg, new Entry(item));
+                List<AppCatalog.App> items = AppCatalog.get(app).scan();
+                Map<String, String> names = new java.util.HashMap<>();
+                for (AppCatalog.App item : items) if (!item.inOtherProfile()) names.putIfAbsent(item.packageName, item.label);
+                for (AppCatalog.App item : items) {
+                    if (item.packageName.startsWith("io.github.n2ray.xdesx") || !ownIdentity(item)) continue;
+                    String label = item.label.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
+                    // Only its icon tells a dual app from the first one, and an agent sees no icon
+                    if (item.inOtherProfile() && item.label.equals(names.get(item.packageName))) label = app.getString(R.string.ai_dual, label);
+                    Entry entry = new Entry(item, label);
+                    fresh.putIfAbsent(entry.id, entry);
                 }
             } catch (RuntimeException unavailable) {
                 android.util.Log.w("XdesxOpen", "app list", unavailable);
@@ -170,13 +221,12 @@ final class OpenPlatform {
                 scanning = false;
                 if (!fresh.isEmpty()) {
                     catalog.clear();
-                    // Those allowed first. A switch does not move its row, the next look at the list does.
-                    for (Entry entry : fresh.values()) if (allowed(entry)) catalog.put(entry.pkg, entry);
-                    for (Entry entry : fresh.values()) catalog.putIfAbsent(entry.pkg, entry);
+                    catalog.putAll(fresh);
                     loaded = true;
-                    if (selected.retainAll(fresh.keySet())) save();
+                    if (forget && selected.removeIf(id -> !fresh.containsKey(id) && !away(id))) save();
                     else publish();
                 }
+                if (again) { again = false; refreshApps(false); }
             }
             changed();
         }, "xdesx-platform-catalog").start();
@@ -196,7 +246,7 @@ final class OpenPlatform {
 
     private JSONObject list() {
         Map<String, String> permitted = new LinkedHashMap<>();
-        for (Entry entry : catalog.values()) if (allowed(entry)) permitted.put(entry.pkg, entry.label);
+        for (Entry entry : catalog.values()) if (allowed(entry)) permitted.put(entry.id, entry.label);
         return new JSONObject(Collections.singletonMap("apps", new JSONObject(permitted)));
     }
 
@@ -347,6 +397,8 @@ final class OpenPlatform {
 
     /** How the app takes a file of the shared folder: Android's "share", or "open with" when it has no share. */
     private JSONObject hand(String pkg, String file, String as) throws JSONException {
+        // Android lets an app give its files only to apps of the same user
+        if (TaskMover.userOf(pkg) != 0) return new JSONObject().put("error", "NO_FILES_FOR_DUAL_APP");
         android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUri(app.getPackageName() + ".files", XdesxFiles.ROOT + "/" + file);
         String type = app.getContentResolver().getType(uri);
         if (type == null) return new JSONObject().put("error", "FILE_NOT_FOUND");

@@ -110,6 +110,10 @@ final class TaskMover {
         }
     }
 
+    /** An app as the open platform names it: its package, with "@<user>" for a dual app or one of a work profile. */
+    static String packageOf(String app) { return app.indexOf('@') < 0 ? app : app.substring(0, app.indexOf('@')); }
+    static int userOf(String app) { return app.indexOf('@') < 0 ? 0 : Integer.parseInt(app.substring(app.indexOf('@') + 1)); }
+
     /**
      * Removes the app's tasks like swiping them away from recent tasks. Only when that is not available it force stops
      * the app, which is harsher but also closes it.

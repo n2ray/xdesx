@@ -28,6 +28,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `scroll SESSION [编号]` 向后翻页，加 `--prev` 向前翻，不写编号就翻画面中央的列表，弹出的面板在前面时翻面板里的，`END` 表示到头。`back SESSION` 返回。
 - 页面没有可用控件（画布、游戏、网页图形）时，用 `see SESSION --image` 取截图，看图后用 `click SESSION X,Y` 按图上的像素点击。平时优先用编号，又快又准。
 - `drag SESSION X,Y X,Y` 按住从一点拖到另一点，用于滑块、地图和画布，坐标取自截图。可以接着写更多点（最多 50 个），手指依次经过，中间不抬起。加 `--hold` 先长按再拖，用于给列表或图标排序。滑块的位置常常不在 rows 里，拖完用 `see SESSION --image` 核对。普通列表翻页仍用 `scroll`。
+- 双开应用的 id 带用户号，如 `com.example.app@999`，名称里有「双开」。它和原应用是两个账号，用户没说用哪个而两个都在白名单里时，先问。`--file` 不能用于双开应用。
 - 一次只有一个会话，断开 SSH 也会保留。命令逐条执行，前一条还在 `--wait` 时，后面的会排队等它，`status` 除外。`BUSY` 会给出现有会话编号：是自己留下的就接着用或 close，不确定就问用户。
 - 用户要接着用这个应用时用 `show SESSION`，应用原样移到 xdesx 桌面并恢复声音，会话随之结束。
 - `show 文件` 在桌面上打开 Linux 文件，`show 名称.desktop` 打开已装的 Linux 应用（名称取自 `apps` 的 id）。返回 `shown` 是已打开；返回 `waiting` 是用户正在使用桌面，没有打断：手机上有一条通知，用户点了才打开。告诉用户一声，不要重复 `show`。
@@ -39,6 +40,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 ## 遇到错误
 
 - `APP_NOT_ALLOWED`：请用户在手机「更多 → 开放平台 → 应用白名单」添加，不要换别的途径操作。
+- `NO_FILES_FOR_DUAL_APP`：安卓不允许把文件直接交给双开应用。把文件放到 /mnt/phone 下（如 Download），再在应用里选取，或告诉用户。
 - `FILE_NOT_ACCEPTED`：这个应用不接收这类文件，换格式或告诉用户。`ALREADY_EXISTS`：/mnt/xdesx 里已有同名但不同的文件，换个文件名，不要覆盖。
 - `APP_IN_USE`：用户正在用这个应用。`APP_PLAYING`：它正在播放。告诉用户，等用户处理。
 - `APP_UNSUPPORTED`：系统设置这类与系统共用身份的应用无法单独静音，不支持。`SOUND_BUSY`：另一处静音还没结束，稍后再试一次。

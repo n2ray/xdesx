@@ -67,6 +67,9 @@ final class XdesxPhoneControls {
     private final Runnable platformChanged = this::refreshPlatform;
     private OpenPlatform.Entry shownSession;
     private AllowedApps allowedApps;
+    private ScrollView scrolled;
+    private Page scrolledPage;
+    private String shownPlatform;
     private final PhoneControlBar bar;
     private final LinearLayout root;
     private boolean rail,railLeft;
@@ -358,7 +361,7 @@ final class XdesxPhoneControls {
         dialog.setOnDismissListener(which -> {
             if (nameForm != null) nameForm.dismiss();
             if (sheet == dialog) {
-                sheet = null; page = null; end = null; quit = null;
+                sheet = null; page = null; end = null; quit = null; scrolled = null;
                 if (allowedApps != null) { allowedApps = null; actions.typingChanged(); }
                 if (actions.wireless() != null) actions.wireless().search(false);
                 actions.menuDismissed();
@@ -414,6 +417,17 @@ final class XdesxPhoneControls {
         scroller.setVerticalScrollBarEnabled(false);
         scroller.setBackground(shape(surface(), ClassicTheme.SHEET_RADIUS_DP));
         scroller.setClipToOutline(true);
+        // The same page again, because something on it changed: it stays where the user has scrolled it
+        int at = scrolled != null && scrolledPage == page ? scrolled.getScrollY() : 0;
+        if (at > 0) scroller.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, at);
+            }
+        });
+        scrolled = scroller;
+        scrolledPage = page;
+        shownPlatform = platformState();
         LinearLayout body = new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(16),dp(6),dp(16),dp(14));
@@ -615,8 +629,16 @@ final class XdesxPhoneControls {
         OpenPlatform.Entry session = platform.current();
         return session != null ? labels.getString(R.string.ai_running, session.label) :
                 text(!platform.enabled() ? R.string.ai_off :
-                        platform.ready() ? R.string.ai_ready : R.string.ai_connecting);
+                        platform.ready() ? R.string.ai_ready : platformMissing() != 0 ? R.string.ai_setup : R.string.ai_connecting);
     }
+
+    /** What the user has to do before the platform can connect, 0 when it only takes a moment. */
+    private int platformMissing() {
+        return !BuiltinLinux.get(host).installed() ? R.string.xu_install_ubuntu_in_settings_first :
+                !ShellActivation.get(host).isRunning() ? R.string.ai_no_service : 0;
+    }
+
+    private String platformState() { return platformStatus() + platformMissing() + "/" + platform.selectedCount(); }
 
     private void refreshPlatform() {
         if (shownSession != platform.current()) {
@@ -624,8 +646,9 @@ final class XdesxPhoneControls {
             renderBar();
         }
         if (!showing()) return;
-        if (allowedApps != null) allowedApps.refresh();
-        else if (page == Page.PLATFORM) renderSheet();
+        if (allowedApps != null) allowedApps.later();
+        // It also reports every try to connect
+        else if ((page == Page.PLATFORM || page == Page.MORE) && !platformState().equals(shownPlatform)) renderSheet();
     }
 
     private void platformPage(LinearLayout body) {
@@ -652,7 +675,12 @@ final class XdesxPhoneControls {
             row(body, text(R.string.ai_stop), R.drawable.xu_pad_power, null, RowKind.DESTRUCTIVE, platform::stop);
         note(body, text(R.string.ai_intro));
         switchRow(body, R.string.ai_enable, R.drawable.xd_ic_platform, platform.enabled(), platform::enable);
-        if (platform.enabled() && !platform.ready()) note(body, text(R.string.ai_offline));
+        if (platform.enabled() && !platform.ready()) {
+            int missing = platformMissing();
+            note(body, text(missing != 0 ? missing : R.string.ai_offline));
+            if (missing == R.string.ai_no_service && !AppSession.get(host).injectorReady())
+                row(body, text(R.string.xu_connection_permissions), R.drawable.xd_ic_shield, null, RowKind.PAGE, () -> run(actions::permissions));
+        }
         row(body, text(R.string.ai_apps), R.drawable.xd_ic_shield,
                 labels.getString(R.string.ai_allowed_count, platform.selectedCount()), RowKind.PAGE, () -> show(Page.APPS));
         row(body, text(R.string.ai_guide), R.drawable.xu_toolbar_help, null,
@@ -665,7 +693,10 @@ final class XdesxPhoneControls {
         private final TextView empty = label("", 14, muted(), false), count = label("", 13, muted(), true);
         private final LinearLayout intro = new LinearLayout(host);
         private final TextView clear = label(text(R.string.ai_revoke_all), 13, danger(), true);
+        private final android.widget.ListView list = new android.widget.ListView(host);
+        private final Runnable refresh = this::refresh;
         private java.util.List<OpenPlatform.Entry> shown = new java.util.ArrayList<>();
+        private int on; // so many of those shown are allowed, they come first
 
         AllowedApps(LinearLayout body) {
             LinearLayout bar = new LinearLayout(host);
@@ -677,7 +708,7 @@ final class XdesxPhoneControls {
             bar.addView(glass, dp(20), dp(20));
             search.setSingleLine(true);
             search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
-            search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+            search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
             search.setHint(text(R.string.ai_search));
             search.setTextColor(ink());
             search.setHintTextColor(muted());
@@ -714,7 +745,6 @@ final class XdesxPhoneControls {
             android.widget.FrameLayout header = new android.widget.FrameLayout(host);
             header.addView(intro);
 
-            android.widget.ListView list = new android.widget.ListView(host);
             list.addHeaderView(header, null, false);
             list.setDivider(new android.graphics.drawable.InsetDrawable(new ColorDrawable(Style.LINE), dp(56), 0, 0, 0));
             list.setDividerHeight(1);
@@ -739,17 +769,41 @@ final class XdesxPhoneControls {
             refresh();
         }
 
+        /** Once the switch has moved: its row goes to the other part of the list. */
+        void later() {
+            list.removeCallbacks(refresh);
+            list.postDelayed(refresh, 300);
+        }
+
         void refresh() {
             String query = search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-            shown = platform.apps();
-            shown.removeIf(entry -> !entry.label.toLowerCase(java.util.Locale.ROOT).contains(query));
+            java.util.List<OpenPlatform.Entry> next = platform.apps();
+            next.removeIf(entry -> !entry.label.toLowerCase(java.util.Locale.ROOT).contains(query)
+                    && !entry.id.toLowerCase(java.util.Locale.ROOT).contains(query));
+            int allowed = (int) next.stream().filter(platform::allowed).count();
+            if (!next.isEmpty() && next.equals(shown) && allowed == on) return;
+            // The first row in view that stays in its part keeps its place, whatever moves above it
+            String kept = null;
+            int top = 0;
+            if (list.getFirstVisiblePosition() > 0) for (int i = 0; i < list.getChildCount() && kept == null; i++) {
+                int position = list.getFirstVisiblePosition() + i - 1;
+                if (position >= shown.size() || platform.allowed(getItem(position)) != position < on) continue;
+                kept = getItem(position).id;
+                top = list.getChildAt(i).getTop();
+            }
+            shown = next;
+            on = allowed;
             int selected = platform.selectedCount();
             count.setText(labels.getString(R.string.ai_allowed_count, selected));
-            clear.setVisibility(selected == 0 ? View.INVISIBLE : View.VISIBLE);
+            ((View) clear.getParent()).setVisibility(selected == 0 ? View.GONE : View.VISIBLE);
             intro.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
             empty.setText(text(platform.loading() ? R.string.ai_loading : R.string.ai_no_match));
             empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
             notifyDataSetChanged();
+            for (int i = 0; kept != null && i < shown.size(); i++) if (shown.get(i).id.equals(kept)) {
+                list.setSelectionFromTop(i + 1, top);
+                break;
+            }
         }
 
         @Override public int getCount() { return shown.size(); }
@@ -757,9 +811,16 @@ final class XdesxPhoneControls {
         @Override public long getItemId(int position) { return position; }
 
         @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
-            LinearLayout row = (LinearLayout) recycled;
-            if (row == null) {
-                row = new LinearLayout(host);
+            LinearLayout item = (LinearLayout) recycled;
+            if (item == null) {
+                item = new LinearLayout(host);
+                item.setOrientation(LinearLayout.VERTICAL);
+                TextView others = label(text(R.string.ai_not_added), 13, muted(), true);
+                others.setAccessibilityHeading(true);
+                others.setPaddingRelative(dp(4), dp(16), dp(4), dp(6));
+                item.addView(others);
+                LinearLayout row = new LinearLayout(host);
+                item.addView(row, MATCH, WRAP);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPaddingRelative(dp(4), 0, 0, 0);
                 row.addView(new android.widget.ImageView(host), dp(40), dp(40));
@@ -775,6 +836,8 @@ final class XdesxPhoneControls {
                 made.setFilterTouchesWhenObscured(true);
                 row.addView(made, new LinearLayout.LayoutParams(0, WRAP, 1));
             }
+            item.getChildAt(0).setVisibility(position == on && (on > 0 || search.length() == 0) ? View.VISIBLE : View.GONE);
+            LinearLayout row = (LinearLayout) item.getChildAt(1);
             OpenPlatform.Entry entry = getItem(position);
             AppCatalog.get(host).showIcon(entry.item, (android.widget.ImageView) row.getChildAt(0));
             android.widget.Switch toggle = (android.widget.Switch) row.getChildAt(1);
@@ -786,7 +849,7 @@ final class XdesxPhoneControls {
                 toggle.jumpDrawablesToCurrentState();
             }
             toggle.setOnCheckedChangeListener((button, now) -> platform.allow(entry, now));
-            return row;
+            return item;
         }
     }
 

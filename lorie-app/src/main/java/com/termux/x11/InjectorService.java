@@ -1952,7 +1952,7 @@ public class InjectorService extends IInjector.Stub {
         if (desktopWindow) {
             // The window an agent's session asked for: the app goes on in it as it is.
             String pkg = component.split("/")[0];
-            int from = OpenInterface.waiting(pkg);
+            int from = OpenInterface.waiting(at < 0 ? pkg : pkg + "@" + user);
             if (from >= 0) {
                 boolean ok;
                 synchronized (appDisplays) { // xdesxWindowFocus must not see the focus in between
