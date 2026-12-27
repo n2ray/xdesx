@@ -10,7 +10,7 @@
     <string name="xu_direct_game_input">键鼠直通</string>
     <string name="xu_enable_pairing_notifications">开启配对通知</string>
     <string name="xu_end_session">结束桌面</string>
-    <string name="xu_end_the_desktop_session">结束外屏桌面？</string>
+    <string name="xu_end_the_desktop_session">结束桌面？</string>
     <string name="xu_game_input_hint">键鼠直通 · Ctrl+Alt+G 或轻触手机退出</string>
     <string name="xu_install_ubuntu_in_settings_first">请先在全局设置中安装 Ubuntu 核心</string>
     <string name="xu_mac_screen_sharing">Mac 屏幕共享</string>
@@ -47,4 +47,6 @@
     <string name="xu_leave_fullscreen_on_screen_change">切换屏幕时退出全屏</string>
     <string name="xu_window_input_unavailable">无法将键鼠直通到这个窗口。</string>
     <string name="xu_removable_drive">移动存储设备</string>
+    <string name="xu_authorized">已授权</string>
+    <string name="xu_screen_trouble_none">桌面运行时，这里会有显示恢复选项。</string>
 </resources>

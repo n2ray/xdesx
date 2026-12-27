@@ -48,4 +48,6 @@
     <string name="xu_leave_fullscreen_on_screen_change">Leave fullscreen when the screen changes</string>
     <string name="xu_window_input_unavailable">Could not route the keyboard and mouse to this window.</string>
     <string name="xu_removable_drive">Removable drive</string>
+    <string name="xu_authorized">Authorized</string>
+    <string name="xu_screen_trouble_none">Recovery options appear here while a desktop is running.</string>
 </resources>

@@ -81,6 +81,9 @@ final class AppUpdate {
         return installed >= FIRST_RELEASE_CODE && ReleaseTag.versionCode(latest) > installed ? ReleaseTag.version(latest) : null;
     }
 
+    /** Some check got an answer, and the last one did not fail. */
+    boolean checked() { return state == Phase.IDLE && problem != Problem.CHECK && prefs.contains(PREF_LATEST); }
+
     /** What the release's page says: its notes. */
     String page() { return prefs.getString(PREF_LATEST, LATEST); }
 

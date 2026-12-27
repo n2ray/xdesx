@@ -61,6 +61,7 @@
     <string name="xu_update_ready">待安装</string>
     <string name="xu_update_new">新版本 %1$s</string>
     <string name="xu_update_detail">xdesx %1$s 已发布，当前版本是 %2$s。更新会结束桌面和其中的程序，请先保存工作。Ubuntu 环境会保留。</string>
+    <string name="xu_update_installed">当前版本是 xdesx %1$s。</string>
     <string name="xu_update_current">当前版本是 xdesx %1$s，没有发现更新的版本。</string>
     <string name="xu_update_continue">继续安装</string>
     <string name="xu_update_check">检查更新</string>

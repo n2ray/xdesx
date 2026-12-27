@@ -10,7 +10,7 @@
     <string name="xu_direct_game_input">鍵鼠直通</string>
     <string name="xu_enable_pairing_notifications">開啓配對通知</string>
     <string name="xu_end_session">結束桌面工作階段</string>
-    <string name="xu_end_the_desktop_session">結束外接螢幕桌面？</string>
+    <string name="xu_end_the_desktop_session">結束桌面？</string>
     <string name="xu_game_input_hint">鍵鼠直通 · Ctrl+Alt+G 或輕觸手機退出</string>
     <string name="xu_install_ubuntu_in_settings_first">請先在全局設定中安裝 Ubuntu 核心</string>
     <string name="xu_mac_screen_sharing">Mac 螢幕共享</string>
@@ -47,4 +47,6 @@
     <string name="xu_phone_landscape_trackpad">橫向觸控板模式</string>
     <string name="xu_leave_fullscreen_on_screen_change">切換螢幕時退出全螢幕</string>
     <string name="xu_removable_drive">卸除式儲存裝置</string>
+    <string name="xu_authorized">已授權</string>
+    <string name="xu_screen_trouble_none">桌面執行時，這裡會有顯示恢復選項。</string>
 </resources>
