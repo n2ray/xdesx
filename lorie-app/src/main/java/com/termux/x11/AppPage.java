@@ -80,12 +80,12 @@ final class AppPage {
     }
 
     /** No finger reaches what lies wholly under something that takes the touch, but an accessibility click would.
-     *  Something with content of its own is a page in front. Without any it is a shade or a clear layer: the words under it still show. */
+     *  Only something with content of its own is a page in front. Without any it may as well be a clear layer that lets
+     *  the finger through, which it does not say: what is under it stays. */
     private void under(Place cover, AccessibilityNodeInfo with) {
+        if (with.getChildCount() == 0) return;
         Rect box = box(with);
-        rows.replaceAll((ref, row) -> !cover.over(row.place) || !box.contains(box(row.node)) ? row
-                : new Row(row.node, with.getChildCount() > 0 || own(row.node).isEmpty() && row.text.startsWith("#") ? "" : row.text, "", row.recycled, row.place));
-        rows.values().removeIf(row -> row.text.isEmpty() && row.does.isEmpty());
+        rows.values().removeIf(row -> cover.over(row.place) && box.contains(box(row.node)));
     }
 
     /** One space for any gap, but line breaks stay: they are the paragraphs and lists of a long text. */
@@ -199,6 +199,11 @@ final class AppPage {
                 && !has(n, AccessibilityAction.ACTION_SCROLL_DOWN) && !has(n, AccessibilityAction.ACTION_SCROLL_UP);
     }
 
+    private static boolean upright(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo.CollectionInfo grid = n.getCollectionInfo();
+        return grid != null && grid.getRowCount() > 1 || has(n, AccessibilityAction.ACTION_SCROLL_DOWN) || has(n, AccessibilityAction.ACTION_SCROLL_UP);
+    }
+
     private static long area(Row row) {
         Rect box = box(row.node);
         return (long) box.width() * box.height();
@@ -215,7 +220,8 @@ final class AppPage {
 
     /** The list a scroll means that names none: the one a finger in the middle of the window would move. That is the
      *  front one, and of lists inside each other the inner one, unless it is only a small part of the outer.
-     *  Without any there, the largest. ponytail: an old ViewPager does not say that it goes sideways */
+     *  Without any there, the largest. An old ViewPager does not say that it goes sideways: a list as wide as it inside
+     *  it, that says it goes up and down, is meant instead. ponytail: without such a list the pager still turns */
     Row list() {
         Row front = null, largest = null, strip = null;
         for (int ref : order) {
@@ -226,6 +232,13 @@ final class AppPage {
             if (box(row.node).contains(whole.centerX(), whole.centerY()) && (front == null || row.place.over(front.place)
                     || row.place.in(front.place) && area(row) >= area(front) / 2)) front = row;
         }
-        return front != null ? front : largest != null ? largest : strip;
+        Row found = front != null ? front : largest != null ? largest : strip, inner = null;
+        if (found == null || sideways(found.node) || upright(found.node)) return found;
+        for (int ref : order) {
+            Row row = rows.get(ref);
+            if (row.does.contains("scroll") && row.place != found.place && row.place.in(found.place) && !sideways(row.node) && upright(row.node)
+                    && box(row.node).width() >= box(found.node).width() * 9 / 10 && (inner == null || area(row) > area(inner))) inner = row;
+        }
+        return inner != null ? inner : found;
     }
 }
