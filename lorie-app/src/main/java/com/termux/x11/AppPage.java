@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11;
 
+import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import org.json.JSONArray;
@@ -20,12 +21,34 @@ final class AppPage {
         private int of(AccessibilityNodeInfo node) { return known.computeIfAbsent(node, n -> known.size() + 1); }
     }
 
+    /** Where a view is in the tree, and when its parent draws it. */
+    private static final class Place {
+        final Place up;
+        final int depth, drawn;
+        Place(Place up, int drawn) { this.up = up; this.drawn = drawn; depth = up == null ? 0 : up.depth + 1; }
+        boolean in(Place other) {
+            Place p = this;
+            while (p != null && p.depth > other.depth) p = p.up;
+            return p == other;
+        }
+        /** Drawn later than the other, neither one inside the other. */
+        boolean over(Place other) {
+            if (in(other) || other.in(this)) return false;
+            Place a = this, b = other;
+            while (a.depth > b.depth) a = a.up;
+            while (b.depth > a.depth) b = b.up;
+            while (a.up != b.up) { a = a.up; b = b.up; }
+            return a.drawn > b.drawn;
+        }
+    }
+
     static final class Row {
         final AccessibilityNodeInfo node;
         final String text, does;
         final boolean recycled;
-        Row(AccessibilityNodeInfo node, String text, String does, boolean recycled) {
-            this.node = node; this.text = text; this.does = does; this.recycled = recycled;
+        private final Place place;
+        Row(AccessibilityNodeInfo node, String text, String does, boolean recycled, Place place) {
+            this.node = node; this.text = text; this.does = does; this.recycled = recycled; this.place = place;
         }
         /** The same control still means the same thing. A list reuses its rows for other content, a button does not. */
         boolean still(Row now) { return now != null && (!recycled || text.equals(now.text)); }
@@ -35,6 +58,7 @@ final class AppPage {
     final int window;
     final Map<Integer, Row> rows = new HashMap<>();
     private final List<Integer> order = new ArrayList<>();
+    private final Map<Place, AccessibilityNodeInfo> touchable = new HashMap<>();
     private final Refs refs;
     private int visited, total;
     private boolean truncated;
@@ -42,7 +66,24 @@ final class AppPage {
     AppPage(AccessibilityNodeInfo root, Refs refs) {
         this.refs = refs;
         window = root.getWindowId();
-        walk(root, "", false, 0);
+        walk(root, "", false, null);
+        for (Map.Entry<Place, AccessibilityNodeInfo> cover : touchable.entrySet()) under(cover.getKey(), cover.getValue());
+        order.retainAll(rows.keySet());
+    }
+
+    private static Rect box(AccessibilityNodeInfo n) {
+        Rect box = new Rect();
+        n.getBoundsInScreen(box);
+        return box;
+    }
+
+    /** No finger reaches what lies wholly under something that takes the touch, but an accessibility click would.
+     *  Something with content of its own is a page in front. Without any it is a shade or a clear layer: the words under it still show. */
+    private void under(Place cover, AccessibilityNodeInfo with) {
+        Rect box = box(with);
+        rows.replaceAll((ref, row) -> !cover.over(row.place) || !box.contains(box(row.node)) ? row
+                : new Row(row.node, with.getChildCount() > 0 || own(row.node).isEmpty() && row.text.startsWith("#") ? "" : row.text, "", row.recycled, row.place));
+        rows.values().removeIf(row -> row.text.isEmpty() && row.does.isEmpty());
     }
 
     /** One space for any gap, but line breaks stay: they are the paragraphs and lists of a long text. */
@@ -87,12 +128,14 @@ final class AppPage {
         }
     }
 
-    private void walk(AccessibilityNodeInfo n, String said, boolean recycled, int depth) {
-        if (n == null || depth > 60 || n.getWindowId() != window) return;
+    private void walk(AccessibilityNodeInfo n, String said, boolean recycled, Place up) {
+        if (n == null || up != null && up.depth >= 60 || n.getWindowId() != window) return;
         if (++visited > NODES || order.size() >= ROWS || total > TOTAL) { truncated = true; return; }
         if (n.isPassword()) return;
         String here = said;
+        Place place = new Place(up, n.getDrawingOrder());
         if (n.isVisibleToUser()) {
+            if (n.isClickable()) touchable.put(place, n);
             String text = own(n), does = does(n);
             boolean control = !does.isEmpty();
             if (control && text.isEmpty() && !n.isScrollable()) {
@@ -108,12 +151,12 @@ final class AppPage {
             // Often a whole row takes a click and its words a long press: once is enough
             if ((control && !(does.equals("hold") && said.contains(text))) || (!text.isEmpty() && !said.contains(text))) {
                 int ref = refs.of(n);
-                if (rows.put(ref, new Row(n, text, does, recycled)) == null) order.add(ref);
+                if (rows.put(ref, new Row(n, text, does, recycled, place)) == null) order.add(ref);
                 total += text.length();
                 if (!text.isEmpty()) here = text;
             }
         }
-        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChild(i), here, recycled || n.isScrollable(), depth + 1);
+        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChild(i), here, recycled || n.isScrollable(), place);
     }
 
     /** All rows, or against the last reading of the same window only the new and changed ones. */
@@ -147,16 +190,31 @@ final class AppPage {
         return false;
     }
 
-    /** The largest list on the page, for a scroll that names none. */
+    private static boolean sideways(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo.CollectionInfo grid = n.getCollectionInfo();
+        return grid != null && grid.getRowCount() == 1 && grid.getColumnCount() > 1
+                || (has(n, AccessibilityAction.ACTION_SCROLL_RIGHT) || has(n, AccessibilityAction.ACTION_SCROLL_LEFT))
+                && !has(n, AccessibilityAction.ACTION_SCROLL_DOWN) && !has(n, AccessibilityAction.ACTION_SCROLL_UP);
+    }
+
+    private static long area(Row row) {
+        Rect box = box(row.node);
+        return (long) box.width() * box.height();
+    }
+
+    /** The list a scroll means that names none: the largest, or the one inside it that fills at least half of it.
+     *  Pages to swipe between often hold the list. ponytail: an old ViewPager inside a list does not say that it goes sideways */
     Row list() {
         Row best = null;
-        long most = 0;
-        for (Row row : rows.values()) {
-            if (!row.does.contains("scroll")) continue;
-            android.graphics.Rect box = new android.graphics.Rect();
-            row.node.getBoundsInScreen(box);
-            long area = (long) box.width() * box.height();
-            if (area > most) { most = area; best = row; }
+        for (int ref : order) {
+            Row row = rows.get(ref);
+            if (row.does.contains("scroll") && (best == null || area(row) > area(best))) best = row; // of equal ones the outer, it comes first
+        }
+        if (best == null) return null;
+        long half = area(best) / 2;
+        for (int ref : order) {
+            Row row = rows.get(ref);
+            if (row.does.contains("scroll") && row.place.in(best.place) && area(row) >= half && !sideways(row.node)) best = row;
         }
         return best;
     }

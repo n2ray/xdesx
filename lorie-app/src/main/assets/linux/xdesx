@@ -234,7 +234,7 @@ def command(argv):
     p.add_argument("text", help="- reads it from standard input")
     add("key", "press a key in the focused field: enter is its search or send button", "session").add_argument(
         "key", choices=["enter", "tab", "escape", "delete", "up", "down", "left", "right"])
-    p = add("scroll", "scroll a list, the largest one without REF", "session")
+    p = add("scroll", "scroll a list, the main one without REF", "session")
     p.add_argument("ref", type=int, nargs="?")
     p.add_argument("--prev", action="store_true", help="back, towards the start")
     add("back", "Android's Back", "session")
