@@ -56,6 +56,7 @@ final class AppPage {
 
     private static final int NODES = 3000, ROWS = 400, TEXT = 30000, JOINED = 300, TOTAL = 40000; // one long text leaves room for the controls after it
     final int window;
+    private final Rect whole;
     final Map<Integer, Row> rows = new HashMap<>();
     private final List<Integer> order = new ArrayList<>();
     private final Map<Place, AccessibilityNodeInfo> touchable = new HashMap<>();
@@ -66,6 +67,7 @@ final class AppPage {
     AppPage(AccessibilityNodeInfo root, Refs refs) {
         this.refs = refs;
         window = root.getWindowId();
+        whole = box(root);
         walk(root, "", false, null);
         for (Map.Entry<Place, AccessibilityNodeInfo> cover : touchable.entrySet()) under(cover.getKey(), cover.getValue());
         order.retainAll(rows.keySet());
@@ -202,20 +204,28 @@ final class AppPage {
         return (long) box.width() * box.height();
     }
 
-    /** The list a scroll means that names none: the largest, or the one inside it that fills at least half of it.
-     *  Pages to swipe between often hold the list. ponytail: an old ViewPager inside a list does not say that it goes sideways */
+    /** The middle of a control, to tap it. Null when something in front or a button inside it would get the tap. */
+    int[] middle(Row row) {
+        Rect box = box(row.node);
+        int x = box.centerX(), y = box.centerY();
+        for (Map.Entry<Place, AccessibilityNodeInfo> other : touchable.entrySet())
+            if (other.getKey() != row.place && (other.getKey().over(row.place) || other.getKey().in(row.place)) && box(other.getValue()).contains(x, y)) return null;
+        return new int[]{x, y};
+    }
+
+    /** The list a scroll means that names none: the one a finger in the middle of the window would move. That is the
+     *  front one, and of lists inside each other the inner one, unless it is only a small part of the outer.
+     *  Without any there, the largest. ponytail: an old ViewPager does not say that it goes sideways */
     Row list() {
-        Row best = null;
+        Row front = null, largest = null, strip = null;
         for (int ref : order) {
             Row row = rows.get(ref);
-            if (row.does.contains("scroll") && (best == null || area(row) > area(best))) best = row; // of equal ones the outer, it comes first
+            if (!row.does.contains("scroll")) continue;
+            if (sideways(row.node)) { if (strip == null || area(row) > area(strip)) strip = row; continue; }
+            if (largest == null || area(row) > area(largest)) largest = row;
+            if (box(row.node).contains(whole.centerX(), whole.centerY()) && (front == null || row.place.over(front.place)
+                    || row.place.in(front.place) && area(row) >= area(front) / 2)) front = row;
         }
-        if (best == null) return null;
-        long half = area(best) / 2;
-        for (int ref : order) {
-            Row row = rows.get(ref);
-            if (row.does.contains("scroll") && row.place.in(best.place) && area(row) >= half && !sideways(row.node)) best = row;
-        }
-        return best;
+        return front != null ? front : largest != null ? largest : strip;
     }
 }

@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.InputType;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -286,8 +287,11 @@ public final class OpenWorker {
             int code = keyCode(in.optString("key"));
             if (code == KeyEvent.KEYCODE_UNKNOWN) return "UNKNOWN_KEY";
             AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            // What the keyboard's own Search or Send key does. A hardware Enter is ignored by many apps.
-            if (code == KeyEvent.KEYCODE_ENTER && field != null && field.getActionList().contains(AccessibilityAction.ACTION_IME_ENTER)
+            // The keyboard's own Search or Send key. In a field of one line Android tells the app which of them it is only
+            // with a real Enter. In one of several lines, or one it says nothing about, that would be a line break.
+            int type = field == null ? 0 : field.getInputType();
+            boolean line = type != 0 && !field.isMultiLine() && (type & (InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE)) == 0;
+            if (code == KeyEvent.KEYCODE_ENTER && field != null && !line && field.getActionList().contains(AccessibilityAction.ACTION_IME_ENTER)
                     && field.performAction(AccessibilityAction.ACTION_IME_ENTER.getId())) return null;
             key(code);
             return null;
@@ -310,7 +314,11 @@ public final class OpenWorker {
         }
         boolean done = row.node.performAction(hold ? AccessibilityNodeInfo.ACTION_LONG_CLICK : op.equals("click") ? AccessibilityNodeInfo.ACTION_CLICK
                 : in.optBoolean("prev") ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-        return done ? null : op.equals("scroll") ? "END" : "REFUSED";
+        if (done) return null;
+        if (op.equals("scroll")) return "END";
+        // Some buttons only listen for a finger
+        int[] at = now.middle(row);
+        return at == null ? "REFUSED" : touch(new JSONArray().put(new JSONArray(at)), hold);
     }
 
     private synchronized String image() throws Exception {
