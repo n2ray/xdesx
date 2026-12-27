@@ -24,7 +24,12 @@
     <string name="ai_cli">命令列</string>
     <string name="ai_cli_note">在 Ubuntu 終端機執行 xdesx status 檢視狀態，執行 xdesx -h 檢視全部指令。</string>
     <string name="ai_skill">官方 Skill</string>
-    <string name="ai_skill_note">對你的 Agent 說：從 https://github.com/n2ray/xdesx 安裝 xdesx 這個 Skill。\n也可以執行 npx skills add n2ray/xdesx -g\n沒有網路時，讓它讀取內建 Ubuntu 裡的 /usr/local/share/xdesx/SKILL.md</string>
+    <string name="ai_skill_note">點按複製，傳給你的 Agent：</string>
+    <string name="ai_skill_ask">從 https://github.com/n2ray/xdesx 安裝 xdesx 這個 Skill</string>
+    <string name="ai_skill_run">也可以在終端機執行：</string>
+    <string name="ai_skill_offline">沒有網路時，讓它讀取內建 Ubuntu 裡的這個檔案：</string>
+    <string name="ai_copy">複製</string>
+    <string name="ai_copied">已複製</string>
     <string name="ai_remote">外部電腦</string>
     <string name="ai_ssh">受信任的電腦可以透過 SSH 登入內建 Ubuntu，執行相同的 xdesx 指令。登入者擁有該 Linux 使用者的權限。</string>
     <string name="ai_limits">能做什麼</string>

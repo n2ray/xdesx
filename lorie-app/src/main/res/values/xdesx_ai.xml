@@ -24,7 +24,12 @@
     <string name="ai_cli">Command line</string>
     <string name="ai_cli_note">In an Ubuntu terminal, xdesx status shows the state and xdesx -h all commands.</string>
     <string name="ai_skill">Official skill</string>
-    <string name="ai_skill_note">Tell your agent: Install the xdesx skill from https://github.com/n2ray/xdesx\nOr run npx skills add n2ray/xdesx -g\nOffline, have it read /usr/local/share/xdesx/SKILL.md in the built-in Ubuntu.</string>
+    <string name="ai_skill_note">Tap to copy, then send it to your agent:</string>
+    <string name="ai_skill_ask">Install the xdesx skill from https://github.com/n2ray/xdesx</string>
+    <string name="ai_skill_run">Or run in a terminal:</string>
+    <string name="ai_skill_offline">Offline, have it read this file in the built-in Ubuntu:</string>
+    <string name="ai_copy">Copy</string>
+    <string name="ai_copied">Copied</string>
     <string name="ai_remote">Other computers</string>
     <string name="ai_ssh">A computer you trust can log in to the built-in Ubuntu over SSH and run the same xdesx commands. It has all rights of that Linux user.</string>
     <string name="ai_limits">What it can do</string>

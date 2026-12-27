@@ -635,6 +635,11 @@ final class XdesxPhoneControls {
             note(body, text(R.string.ai_cli_note));
             section(body, R.string.ai_skill);
             note(body, text(R.string.ai_skill_note));
+            copyRow(body, text(R.string.ai_skill_ask));
+            note(body, text(R.string.ai_skill_run));
+            copyRow(body, "npx skills add n2ray/xdesx -g");
+            note(body, text(R.string.ai_skill_offline));
+            copyRow(body, "/usr/local/share/xdesx/SKILL.md");
             section(body, R.string.ai_remote);
             note(body, text(R.string.ai_ssh));
             section(body, R.string.ai_limits);
@@ -817,7 +822,16 @@ final class XdesxPhoneControls {
     private void note(LinearLayout body, String value) {
         TextView note = label(value,14,muted(),false);
         note.setPaddingRelative(dp(14),dp(10),dp(14),dp(4));
+        note.setTextIsSelectable(page == Page.GUIDE);
         body.addView(note);
+    }
+
+    private void copyRow(LinearLayout body, String value) {
+        row(body, value, 0, text(R.string.ai_copy), RowKind.ACTION, () -> {
+            host.getSystemService(android.content.ClipboardManager.class)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("xdesx", value));
+            android.widget.Toast.makeText(host, text(R.string.ai_copied), android.widget.Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void addWebAddresses(LinearLayout body) {
