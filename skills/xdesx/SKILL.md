@@ -20,7 +20,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 ```
 
 - 页面是 `rows`：字符串是纯文字，`[编号, "文字", "click,type"]` 是控件，第三项写明能做什么和当前状态（checked、selected、disabled）。`#名称` 是没有文字的图标的内部名。文字里的 `\n` 是原文的换行；列表前的编号和圆点常是画上去的，不在文字里，需要时用 `--image` 核对。有 `truncated` 表示页面太长没有读全，这时不要用 `type` 改写长文字，没读到的部分会丢。
-- 编号在整个会话里不变。每次操作后自动返回新页面，`page` 为 `changes` 时只有新增和变化的行，`same` 是没变的行数，不在 rows 里不代表消失。需要全貌时用 `xdesx see SESSION --all`。
+- 编号在整个会话里不变。每次操作后自动返回新页面，`page` 为 `changes` 时只有新增和变化的行，`same` 是没变的行数，不在 rows 里不代表消失，`gone` 是从画面上消失的行数，没有消失时不写。`rows` 为空也可能只是字号或颜色变了，拿不准就用 `--image` 看。需要全貌时用 `xdesx see SESSION --all`。
 - `type SESSION 编号 "文字"` 替换整个输入框，长文字或以 `-` 开头的文字用 `type SESSION 编号 -` 从标准输入读。`key SESSION enter` 相当于键盘上的搜索或发送键。
 - `click SESSION 编号 --hold` 是长按，常用来打开复制、保存、多选菜单。第三项含 `hold` 的才能按编号长按，其余用 `X,Y --hold`。
 - 内容要过一会儿才出现时（搜索、上传、加载），给 `open`、`see`、`click` 或 `key` 加 `--wait "文字"`，出现后才返回，不要反复 `see`。可以写多个，出现任何一个就返回，例如 `--wait 成功 --wait 失败`。选操作前页面上没有的文字，否则会立刻返回。15 秒没出现时返回 `TEXT_NOT_SEEN` 和当前页面，操作本身已经做了，不要重做，看页面决定继续等还是换做法。

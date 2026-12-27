@@ -129,6 +129,11 @@ final class AppPage {
         }
         JSONObject view = new JSONObject().put("page", delta ? "changes" : "all").put("rows", out);
         if (delta) view.put("same", same);
+        if (delta && !truncated) { // else they may only be unread
+            int gone = 0;
+            for (int ref : last.rows.keySet()) if (!rows.containsKey(ref)) gone++;
+            if (gone > 0) view.put("gone", gone);
+        }
         if (truncated) view.put("truncated", true);
         return view;
     }
