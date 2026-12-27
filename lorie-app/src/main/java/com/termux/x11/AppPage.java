@@ -204,6 +204,20 @@ final class AppPage {
         return grid != null && grid.getRowCount() > 1 || has(n, AccessibilityAction.ACTION_SCROLL_DOWN) || has(n, AccessibilityAction.ACTION_SCROLL_UP);
     }
 
+    /** What it shows lies below each other. For a list that says nothing about its direction. */
+    private static boolean stacked(AccessibilityNodeInfo n) {
+        Rect last = null;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo child = n.getChild(i);
+            if (child == null || !child.isVisibleToUser()) continue;
+            Rect box = box(child);
+            if (box.isEmpty()) continue;
+            if (last != null && box.top >= last.bottom) return true;
+            last = box;
+        }
+        return false;
+    }
+
     private static long area(Row row) {
         Rect box = box(row.node);
         return (long) box.width() * box.height();
@@ -221,7 +235,7 @@ final class AppPage {
     /** The list a scroll means that names none: the one a finger in the middle of the window would move. That is the
      *  front one, and of lists inside each other the inner one, unless it is only a small part of the outer.
      *  Without any there, the largest. An old ViewPager does not say that it goes sideways: a list as wide as it inside
-     *  it, that says it goes up and down, is meant instead. ponytail: without such a list the pager still turns */
+     *  it, that says or shows that it goes up and down, is meant instead. ponytail: without such a list the pager still turns */
     Row list() {
         Row front = null, largest = null, strip = null;
         for (int ref : order) {
@@ -236,8 +250,9 @@ final class AppPage {
         if (found == null || sideways(found.node) || upright(found.node)) return found;
         for (int ref : order) {
             Row row = rows.get(ref);
-            if (row.does.contains("scroll") && row.place != found.place && row.place.in(found.place) && !sideways(row.node) && upright(row.node)
-                    && box(row.node).width() >= box(found.node).width() * 9 / 10 && (inner == null || area(row) > area(inner))) inner = row;
+            if (row.does.contains("scroll") && row.place != found.place && row.place.in(found.place) && !sideways(row.node) && (upright(row.node) || stacked(row.node))
+                    && box(row.node).width() >= box(found.node).width() * 9 / 10
+                    && (inner == null || (row.place.in(inner.place) ? !upright(inner.node) : area(row) > area(inner)))) inner = row;
         }
         return inner != null ? inner : found;
     }
