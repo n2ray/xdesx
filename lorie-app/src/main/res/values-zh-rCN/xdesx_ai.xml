@@ -24,7 +24,7 @@
     <string name="ai_cli">命令行</string>
     <string name="ai_cli_note">在 Ubuntu 终端运行 xdesx status 查看状态，运行 xdesx -h 查看全部命令。</string>
     <string name="ai_skill">官方 Skill</string>
-    <string name="ai_skill_note">把下方文件交给你的 Agent，按它的方式安装。\n/usr/local/share/xdesx/SKILL.md</string>
+    <string name="ai_skill_note">对你的 Agent 说：从 https://github.com/n2ray/xdesx 安装 xdesx 这个 Skill。\n也可以运行 npx skills add n2ray/xdesx -g\n没有网络时，让它读内置 Ubuntu 里的 /usr/local/share/xdesx/SKILL.md</string>
     <string name="ai_remote">外部电脑</string>
     <string name="ai_ssh">可信电脑可以通过 SSH 登录内置 Ubuntu，运行相同的 xdesx 命令。登录者拥有该 Linux 用户的权限。</string>
     <string name="ai_limits">能做什么</string>

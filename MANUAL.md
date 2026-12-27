@@ -153,7 +153,15 @@ The **open platform** lets an AI agent or a script in Ubuntu work the Android ap
 1. On the phone, open **More → Open platform** and turn on **Enable open platform**. It is connected once the status says **Ready**.
 2. Tap **Allowed apps** and add the apps an agent may work. While the list is empty, an agent can work no Android app.
 3. Run `xdesx status` in an Ubuntu terminal. An answer like `{"apps":1}` means it works. The number counts the allowed apps.
-4. Give your agent the file `/usr/local/share/xdesx/SKILL.md` and tell it what to do. For example: “Read this file, then work out 17×23 in the calculator.”
+4. Give your agent the [xdesx skill](skills/xdesx/SKILL.md), once. Tell it “Install the xdesx skill from https://github.com/n2ray/xdesx”, or run this command on the system the agent runs on (needs Node.js 22.20 or later):
+
+   ```bash
+   npx skills add n2ray/xdesx -g
+   ```
+
+5. Start a new session and tell the agent what to do. For example: “Use xdesx to open the calculator and work out 17×23.”
+
+Without installing, or offline, have the agent read `/usr/local/share/xdesx/SKILL.md` in the built-in Ubuntu first. That file is updated with the app and always matches the xdesx on the phone.
 
 A notification on the phone shows when an agent is working. Tap **Stop working** there or in **More → Open platform** to end it at once. If you open the app yourself, the agent steps back and you get the app and its sound.
 

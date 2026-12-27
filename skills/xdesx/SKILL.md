@@ -7,6 +7,8 @@ description: Work Android apps on the user's phone from the built-in Ubuntu of x
 
 每条命令输出一行 JSON，失败时含 `error` 并以非零退出。完整用法见 `xdesx --help`。
 
+命令在手机的内置 Ubuntu 里，在电脑上工作时通过 SSH 到那里运行。本文可能比手机上的 xdesx 新，命令对不上时以 `xdesx --help` 和那里的 `/usr/local/share/xdesx/SKILL.md` 为准。
+
 ## 流程
 
 ```sh

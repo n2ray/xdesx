@@ -153,7 +153,15 @@ iPad 上推荐用 Safari。Chrome 想要真正全屏，可以把网页添加到�
 1. 在手机上打开「更多 → 开放平台」，打开「启用开放平台」。状态变为「已就绪」即已接通。
 2. 点「应用白名单」，加入允许 Agent 操作的应用。白名单空着时，Agent 不能操作任何 Android 应用。
 3. 在 Ubuntu 终端运行 `xdesx status`，看到 `{"apps":1}` 这样的结果就可以用了，数字是白名单里的应用数。
-4. 把 `/usr/local/share/xdesx/SKILL.md` 交给你的 Agent，再告诉它要做什么。例如「读一下这个文件，然后用计算器算 17×23」。
+4. 给 Agent 装上 [xdesx Skill](skills/xdesx/SKILL.md)，只需一次。直接对它说「从 https://github.com/n2ray/xdesx 安装 xdesx 这个 Skill」，或在 Agent 所在的系统里运行下面的命令（需要 Node.js 22.20 或更高版本）：
+
+   ```bash
+   npx skills add n2ray/xdesx -g
+   ```
+
+5. 新开一个会话，告诉 Agent 要做什么。例如「用 xdesx 打开计算器，算 17×23」。
+
+不想安装或没有网络时，让 Agent 先读内置 Ubuntu 里的 `/usr/local/share/xdesx/SKILL.md`。它随应用更新，与手机上的 xdesx 版本一致。
 
 Agent 工作时，手机上会有一条通知。点「停止操作」可立即结束，也可以在「更多 → 开放平台」里停止。你自己打开这个应用时，Agent 会退出，应用和声音都还给你。
 

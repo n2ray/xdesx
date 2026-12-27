@@ -1,6 +1,6 @@
 # xdesx 开放平台
 
-内置 Ubuntu 里的程序用 `xdesx` 命令操作白名单内的安卓应用。应用在独立、静音、不抢焦点的虚拟屏上运行，用户照常使用手机或桌面，完成后可以把应用原样接到 xdesx 桌面上。用法见 [官方 Skill](skills/xdesx/SKILL.md) 和 `xdesx --help`。
+内置 Ubuntu 里的程序用 `xdesx` 命令操作白名单内的安卓应用。应用在独立、静音、不抢焦点的虚拟屏上运行，用户照常使用手机或桌面，完成后可以把应用原样接到 xdesx 桌面上。用法见 [官方 Skill](../../../skills/xdesx/SKILL.md) 和 `xdesx --help`。
 
 ## 使用条件
 
