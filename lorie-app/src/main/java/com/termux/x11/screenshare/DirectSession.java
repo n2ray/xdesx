@@ -191,6 +191,9 @@ final class DirectSession implements Closeable {
 
     // These controls run on ScreenShareSession's serial input executor.
     void resizeDisplay(ScreenShareSizing size)throws Exception {
+        // The Mac stops sending audio while it replaces the display. Retire
+        // the old mixer and its inbox before that gap, not after an underrun.
+        if (clock.lowDelay) soundReceiver.suspend();
         width=size.videoW;height=size.videoH;pointsW=size.desktopW;pointsH=size.desktopH;
         records.send(displayConfig());
     }
@@ -226,6 +229,8 @@ final class DirectSession implements Closeable {
     }
 
     /** The sound's numbers for the DETACH line (ScreenShareSession): packets, refusals, octets, first packet's time. */
+    int underruns() { return soundReceiver.underruns; }
+
     String audioReceived() {
         return soundReceiver.received();
     }

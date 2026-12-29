@@ -157,6 +157,7 @@ final class AvcReceiver {
     }
     synchronized void restart(byte[] key,KeyframeFeedback next, boolean useHevc)throws Exception {
         generation=generations.incrementAndGet();
+        if (clock.lowDelay) clock.video.clear();
         epoch++; wirePackets=0; verifiedPackets=0; keySeen=false;
         bytes=0; firstPacketNs=0; rejected=0; epochFrames=0; sentAtNs=System.nanoTime();
         Log.i("XdesxScreenShare","STREAM start epoch="+epoch);

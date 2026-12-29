@@ -515,6 +515,8 @@ public final class ScreenShareSession {
             + " attempt=" + attempt + " firs=" + (r != null ? r.firs : -1));
         if (l != null) l.firstFrame(since);
         DirectSession live=direct;
+        if (live!=null && live.rate.high() && !live.rate.pending())
+            checkHighRate(live,c,android.os.SystemClock.uptimeMillis()+14_000);
         if (performance.source && !triedHighRate && live!=null && !closed && !pictureHidden &&
                 !mediaPaused && relay==null && hevc) {
             triedHighRate=true;
@@ -522,11 +524,23 @@ public final class ScreenShareSession {
                 if (closed || live!=direct || codec!=c || pictureHidden || mediaPaused || relay!=null) return;
                 AvcReceiver active=receiver;
                 if (active==null) return;
-                live.rate.start(active.epoch());
+                live.rate.start(active.epoch(),live.underruns());
                 Log.i(TAG,"Mac requesting 120 Hz at unchanged resolution");
                 changeMode(sizing);
             },500);
         }
+    }
+
+    private void checkHighRate(DirectSession live,MediaCodec decoder,long end) {
+        ui.postDelayed(() -> {
+            if (closed || direct!=live || codec!=decoder || pictureHidden || mediaPaused ||
+                    relay!=null || !live.rate.high() || live.rate.pending()) return;
+            boolean expired=android.os.SystemClock.uptimeMillis()>=end;
+            if (live.rate.withdraw(live.underruns(),expired)) {
+                Log.i(TAG,"Mac 120 Hz withdrawn, returning to 60 Hz");
+                changeMode(sizing);
+            } else if (!expired) checkHighRate(live,decoder,end);
+        },500);
     }
 
     private void drain(MediaCodec c) {
@@ -552,6 +566,9 @@ public final class ScreenShareSession {
                     if (!end && info.size > 0) {
                         long submit=System.nanoTime();
                         c.releaseOutputBuffer(idx, submit);
+                        DirectSession live=direct;
+                        if (live!=null && live.clock.lowDelay && codec==c)
+                            live.clock.released(info.presentationTimeUs,submit);
                         // Every picture passes here; onFrameRendered reports only some on this phone (the cover came
                         // up with pictures still arriving)
                         lastFrameMs = android.os.SystemClock.uptimeMillis();
@@ -617,7 +634,10 @@ public final class ScreenShareSession {
         DirectSession live=direct;
         if (live==null || activeSource==null || (activeSource.hevc!=null)!=hevc ||
                 !live.rate.accepts(activeSource.epoch())) return;
-        if (performance.source) sourceRate(ns,activeSource.epoch());
+        if (performance.source) {
+            sourceRate(ns,activeSource.epoch());
+            live.rate.sample(activeSource.epoch(),(int)activeSource.stamp,live.clock.video.rateHz(),ns);
+        }
         MacRelay current = relay;
         if (current != null && !closed && !pictureHidden && !mediaPaused &&
                 current.forward(data, size, ns, activeSource.relayTime(ns), (flags & 1) != 0, pictureW(), pictureH()))
@@ -669,6 +689,7 @@ public final class ScreenShareSession {
             buf.put(data, 0, size);
             long queue=traceFrames ? System.nanoTime() : 0;
             if (d.rate.pending()) d.rate.submitting(r.epoch(),ns/1000);
+            if (d.clock.lowDelay) d.clock.submitted(ns/1000,System.nanoTime());
             c.queueInputBuffer(idx, 0, size, ns / 1000, flags);
             long queued=System.nanoTime();
             d.clock.lastSubmitAgeMs = (queued - ns) / 1_000_000L;

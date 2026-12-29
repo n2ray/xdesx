@@ -71,6 +71,8 @@ final class MediaClock {
             rtp = nextRtp;
         }
 
+        synchronized void clear() { ntp=0; rate=0; }
+
         synchronized int rateHz() { return (int)Math.round(rate); }
 
         synchronized long time(int ssrc, int stamp, int fallbackRate) {
@@ -122,6 +124,41 @@ final class MediaClock {
     private int previousSource;
     volatile long lastVideoWaitMs, lastSubmitAgeMs;
     private volatile long interactiveNs;
+    private volatile long lastSoundNs;
+    private volatile long localCostNs=8_000_000L;
+    private final long[] pendingPts=new long[32], submittedAt=new long[32];
+    private int next;
+    synchronized void submitted(long pts,long now) {
+        int i=next++ & 31;
+        pendingPts[i]=pts;
+        submittedAt[i]=now;
+    }
+    synchronized void released(long pts,long now) {
+        for (int n=1;n<=32;n++) {
+            int i=(next-n)&31;
+            if (pendingPts[i]!=pts || submittedAt[i]==0) continue;
+            decoded(now-submittedAt[i]);
+            submittedAt[i]=0;
+            break;
+        }
+    }
+
+    // Use completed decoder work, never the time spent waiting for audio.
+    void decoded(long elapsedNs) {
+        if (!lowDelay || elapsedNs<0 || elapsedNs>80_000_000L) return;
+        long sample=Math.max(8_000_000L,Math.min(20_000_000L,elapsedNs+12_000_000L));
+        localCostNs+=(sample-localCostNs)/8;
+    }
+
+    synchronized long audioTarget(int ssrc,int stamp,long now) {
+        if (audioNtp==0 || now-observedNs>ANCHOR_TTL_NS) return 0;
+        long image=video.time(ssrc,stamp,0);
+        return image==0 ? 0 : projectAudio(image);
+    }
+
+    private long projectAudio(long image) {
+        return speakerNs+(long)((image-audioNtp)*(1e9*0x1.0p-32));
+    }
     volatile boolean lowDelay;
 
     void interact(long now) {
@@ -146,12 +183,14 @@ final class MediaClock {
     // per 5 ms of new video after motion stops instead of freezing for the whole lead.
     long videoDeadline(long firstPacketNs, long dueNs) {
         if (lowDelay) {
-            // Reserve 8 ms for local decode/composition. Allow at most another
-            // 4 ms while interacting, then restore sync over 200 ms.
+            // Bound input advance while audio is live, including an ongoing drag.
+            // Silent sessions still use the original immediate drag path.
             long input=interactiveNs;
             long age=input==0 ? Long.MAX_VALUE : firstPacketNs-input;
             long bonus=age>=500_000_000L ? 0 : Math.min(4_000_000L,(500_000_000L-age)/50);
-            dueNs=Math.max(firstPacketNs,dueNs-8_000_000L-bonus);
+            dueNs=Math.max(firstPacketNs,dueNs-localCostNs-bonus);
+            long sound=lastSoundNs;
+            if (sound!=0 && firstPacketNs-sound<=ANCHOR_TTL_NS) return dueNs;
         }
         long drag = lastDragNs;
         if (drag == 0) return dueNs;
@@ -161,12 +200,14 @@ final class MediaClock {
 
     synchronized void played(int ssrc, int stamp, long presentationNs, long now) {
         audioNtp = audio.time(ssrc, stamp, 48000);
+        lastSoundNs=audioNtp==0 ? 0 : now;
         speakerNs = presentationNs;
         observedNs = now;
     }
 
     synchronized void resetPlayout() {
         audioNtp = previousImageNtp = 0;
+        lastSoundNs=previousDueNs=observedNs=speakerNs=0;
     }
 
     // Only the local decoder follows the speaker. When the first hardware timestamp
@@ -183,7 +224,7 @@ final class MediaClock {
                 && step >= 0 && step <= ANCHOR_TTL_NS) {
             long expected = previousDueNs + step;
             if (anchored) {
-                long target = speakerNs + (long)((imageNtp - audioNtp) * (1e9 * 0x1.0p-32));
+                long target = projectAudio(imageNtp);
                 // Same 1:5 recovery as after a drag. A sparse desktop must not
                 // accumulate a whole buffer's worth of credit during idle time.
                 due = Math.min(target, expected + Math.min(step / 5, MAX_CORRECTION_NS));

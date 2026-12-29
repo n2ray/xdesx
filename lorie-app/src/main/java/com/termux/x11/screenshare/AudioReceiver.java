@@ -48,6 +48,7 @@ final class AudioReceiver {
     private volatile SrtpStream incoming;
     private volatile boolean closed;
     private volatile Thread worker;
+    volatile int underruns;
     /** Failures in a row, each after some sound had played: the audio service or the output went away for a moment. */
     private int failures;
     /** Since the media configuration: packets, their octets, when the first came, what SRTP refused. For DETACH. */
@@ -70,6 +71,11 @@ final class AudioReceiver {
 
     synchronized void setKey(byte[] key) throws GeneralSecurityException {
         if (closed) return;
+        if (clock.lowDelay) {
+            if (worker!=null) suspend();
+            clock.audio.clear();
+            clock.resetPlayout();
+        }
         reports = new MediaClock.Reports(key);
         incoming = new SrtpStream(key);
         packets=0; rejected=0; bytes=0; firstNs=0; keyAtNs=System.nanoTime();
@@ -156,6 +162,8 @@ final class AudioReceiver {
                     .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
             MacAudioBuffer buffer=clock.lowDelay ? new MacAudioBuffer() : null;
             if (buffer!=null) buffer.apply(track);
+            MacPlayout playout=new MacPlayout();
+            int reportedUnderruns=0;
             AudioRoute route = AudioRoute.forScreenSharing(context);
             AudioRoute.Playback playback = route.playback(track);
             boolean playing = false, forwarding = false;
@@ -185,7 +193,10 @@ final class AudioReceiver {
                 SrtpStream key = incoming;
                 if (received && key != null && storage.length >= 2
                         && (storage[1] & 255) == 200) {
-                    reports.accept(storage, storage.length, clock.audio);
+                    synchronized (this) {
+                        if (worker!=Thread.currentThread()) return;
+                        if (key==incoming) reports.accept(storage, storage.length, clock.audio);
+                    }
                 }
                 if (received && key != null
                         && storage.length >= 23 && (storage[1] & 127) == 101) {
@@ -245,7 +256,7 @@ final class AudioReceiver {
                             synchronized (this) {
                                 if (worker == Thread.currentThread()) clock.resetPlayout();
                             }
-                            written = quietSince = lastFeedNs = 0;
+                            written = quietSince = lastFeedNs = playout.primeBase = 0;
                             playing = false;
                             forwarding = true;
                         }
@@ -295,8 +306,15 @@ final class AudioReceiver {
                         if (hasSound) quietSince = 0;
                         else if (quietSince == 0) quietSince = quietNow;
                         if (quietSince != 0 && quietNow - quietSince >= 1000) {
-                            if (playing) {
-                                track.pause(); track.flush(); playing = false; written = lastFeedNs = 0;
+                            if (buffer==null ? playing : MacPlayout.hasPcm(playing,written)) {
+                                if (playing) track.pause();
+                                track.flush();
+                                playing=false;
+                                written = lastFeedNs = playout.primeBase = 0;
+                                if (buffer!=null) synchronized (this) {
+                                    if (worker!=Thread.currentThread()) return;
+                                    clock.resetPlayout();
+                                }
                                 if (buffer!=null && buffer.observe(track.getUnderrunCount(),quietNow,true))
                                     buffer.apply(track);
                             }
@@ -305,8 +323,35 @@ final class AudioReceiver {
                         long now = System.nanoTime();
                         if (lastFeedNs != 0) maxFeedGapNs = Math.max(maxFeedGapNs, now - lastFeedNs);
                         lastFeedNs = now;
-                        if (playing && now >= nextTiming && hasSound && track.getTimestamp(hardware)) {
-                            long due = hardware.nanoTime + (written / BYTES_PER_FRAME - hardware.framePosition) * 1000000000L / RATE;
+                        long framesWritten=written/BYTES_PER_FRAME;
+                        if (buffer!=null && playing) {
+                            int count=track.getUnderrunCount();
+                            if (count>reportedUnderruns) {
+                                synchronized (this) {
+                                    if (worker!=Thread.currentThread()) return;
+                                    underruns+=count-reportedUnderruns;
+                                    reportedUnderruns=count;
+                                    clock.resetPlayout();
+                                }
+                                if (buffer.observe(count,quietNow,false)) buffer.apply(track);
+                                if (playout.refill(count,framesWritten,track.getPlaybackHeadPosition(),
+                                        track.getBufferSizeInFrames())) {
+                                    track.pause();
+                                    playing=false;
+                                }
+                            }
+                            if (playout.stale(now)) {
+                                synchronized (this) {
+                                    if (worker!=Thread.currentThread()) return;
+                                    clock.resetPlayout();
+                                }
+                                playout.start(now);
+                            }
+                        }
+                        if (playing && now >= nextTiming && hasSound && track.getTimestamp(hardware) &&
+                                (buffer==null || playout.advancing(hardware.framePosition,hardware.nanoTime,framesWritten,now))) {
+                            long due = buffer==null ? hardware.nanoTime + (framesWritten - hardware.framePosition) * 1000000000L / RATE
+                                    : playout.speakerTime(framesWritten);
                             if (Math.abs(due - now) < 500000000L) {
                                 int sample = (int)((info.presentationTimeUs * RATE + 500000) / 1000000);
                                 // A suspended worker must not re-anchor its replacement.
@@ -316,11 +361,15 @@ final class AudioReceiver {
                             }
                             nextTiming = now + 50000000L;
                         }
+                        // The playhead can still be moving when pause returns. The
+                        // refill base excludes at most one AU left from the old run.
                         while (Thread.currentThread()==worker && out.hasRemaining()) {
                             int n = track.write(out, out.remaining(), AudioTrack.WRITE_BLOCKING);
                             if (n <= 0) throw new IOException("AudioTrack write " + n);
                             written += n;
-                            if (!playing && written / BYTES_PER_FRAME >= (buffer==null ? PRIME_FRAMES : buffer.primeFrames())) {
+                            if (!playing && written / BYTES_PER_FRAME - playout.primeBase >= (buffer==null ? PRIME_FRAMES : buffer.primeFrames())) {
+                                if (worker!=Thread.currentThread()) return;
+                                playout.start(System.nanoTime());
                                 track.play();
                                 playing = true;
                             }
@@ -359,7 +408,7 @@ final class AudioReceiver {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
-            if (!closed) {
+            if (!closed && worker==Thread.currentThread()) {
                 Log.w(TAG,"Audio playback stopped",failure);
                 if (frames > 0) failures = 0;
                 // A decoder that never took one access unit: no AAC-ELD decoder here, or the sound is not what it says
