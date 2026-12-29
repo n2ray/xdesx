@@ -1,0 +1,10 @@
+tag,valid,source,limit,blit,fence,trip,votes,last,keys,pulses
+B1,1,control,,1,1,,0,0,54,54
+D1,1,probe,all,1,1,,13,13,54,54
+D2,1,cache,all,1,1,,12,12,54,54
+B2,1,control,,1,1,,0,0,54,54
+L1,1,cache,all,1,1,fence,12,12,53,53
+L2,1,probe,copy,1,0,,13,13,54,54
+R1,1,probe,all,0,0,,13,13,55,55
+D3,1,probe,all,1,1,,13,13,54,54
+B3,1,control,,1,1,,0,0,54,54

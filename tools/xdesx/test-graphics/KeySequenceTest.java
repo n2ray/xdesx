@@ -3,6 +3,10 @@ import java.nio.file.Files;
 import java.util.HashMap;
 public final class KeySequenceTest {
     public static void main(String[] args) throws Exception {
+        assert !DesktopExperiment.graphicsDefault(DesktopExperiment.RESPONSE);
+        for (String key:new String[]{DesktopExperiment.FAST,DesktopExperiment.COPY,
+                DesktopExperiment.IDLE,DesktopExperiment.SPARSE,DesktopExperiment.CACHE})
+            assert DesktopExperiment.graphicsDefault(key);
         KeySequence k=new KeySequence();
         Object a=new Object(),b=new Object();
         assert !k.press(a,57,true,1);

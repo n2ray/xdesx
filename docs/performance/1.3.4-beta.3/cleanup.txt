@@ -1,0 +1,4 @@
+Lab uninstall Success
+Original beta.2 sha256 verified
+Restored original task True
+Probe files left none

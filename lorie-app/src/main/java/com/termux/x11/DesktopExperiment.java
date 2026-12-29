@@ -68,6 +68,11 @@ final class DesktopExperiment {
             COPY="copy", IDLE="idle", SPARSE="sparse",
             CACHE="probe-cache", RESPONSE="key-rate";
 
+    // Keep the typing hint opt-in until it improves idle input tails on device.
+    static boolean graphicsDefault(String key) {
+        return !RESPONSE.equals(key);
+    }
+
     static DesktopExperiment begin(File prefix,Map<String,String> env) {
         return begin(prefix,env,false,false,false,false);
     }

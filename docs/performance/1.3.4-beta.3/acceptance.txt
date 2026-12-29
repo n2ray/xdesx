@@ -1,0 +1,9 @@
+PASS control isolation, probe, cache, runtime fault, reduced next launch and invalid-record fallback
+B 60 Hz frames 810 long 0 short 0
+B inputs 162 matched 162
+D 60 Hz frames 810 long 0 short 0
+D inputs 162 matched 162
+L 60 Hz frames 540 long 0 short 0
+L inputs 107 matched 107
+R 60 Hz frames 270 long 0 short 0
+R inputs 55 matched 55

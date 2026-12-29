@@ -1078,7 +1078,7 @@ final class XdesxPhoneControls {
 
     private void graphicsSwitch(LinearLayout body,android.content.SharedPreferences prefs,
                                 String key,int label) {
-        switchRow(body,label,0,prefs.getBoolean(key,true),on -> {
+        switchRow(body,label,0,prefs.getBoolean(key,DesktopExperiment.graphicsDefault(key)),on -> {
             prefs.edit().putBoolean(key,on).apply();
             renderSheet();
         });

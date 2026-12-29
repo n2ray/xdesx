@@ -1,0 +1,16 @@
+PASS guard transitions, stale identity, startup failure, typing deadline, sparse single-use fence
+18 capability policy cases passed
+PASS GPU output slots: overlap, delayed reuse, disconnect, broken fence and cleanup
+PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget, v2/v3, acquire ownership, invalid rights, trace, direct token
+PASS elastic allocation, serial drain, pinned third image, regrowth, stale slot, invalid lease, balanced release
+PASS adaptive hysteresis, cold restart, mixed-rate multi-window reuse, movement and invalid adaptive modes
+case 0 pass
+case 1 pass
+case 2 pass
+case 3 pass
+case 4 pass
+case 5 pass
+case 6 pass
+PASS cyclic reuse, geometry drain, malformed slot, mode switch, failed release, disconnect, 1200 ms timeout
+PASS distinct presses, viewer reset, repeat, invalid scan and 16 graphics settings
+PASS cache hit, OS/APK invalidation, damaged record, crash, persistent fallback, disabled, exit, timeout
