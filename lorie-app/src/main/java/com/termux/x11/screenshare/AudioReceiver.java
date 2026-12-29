@@ -160,7 +160,7 @@ final class AudioReceiver {
                             .setChannelMask(mask).setEncoding(pcm).build())
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
-            MacAudioBuffer buffer=clock.lowDelay ? new MacAudioBuffer() : null;
+            MacAudioBuffer buffer=clock.lowDelay ? new MacAudioBuffer(clock.fastAudio) : null;
             if (buffer!=null) buffer.apply(track);
             MacPlayout playout=new MacPlayout();
             int reportedUnderruns=0;
@@ -284,8 +284,12 @@ final class AudioReceiver {
                     frames++;
                     expected++;
                 }
+                // A short reserve cannot afford another full 10 ms UDP poll when
+                // the codec finishes just after submission. Borrow up to 2 ms
+                // from the existing poll budget only while the inbox is empty.
                 boolean recovering = recovery.active(inbox.arrivals.stalls, frames, playing);
-                int waitMs = AudioPlayout.decoderWaitMs(recovering, submitted, !pending.isEmpty(), inbox.queue);
+                boolean prompt = buffer!=null && buffer.fast() && !forwarding;
+                int waitMs = AudioPlayout.decoderWaitMs(recovering || prompt, submitted, !pending.isEmpty(), inbox.queue);
                 while (!forwarding && Thread.currentThread() == worker) {
                     int i = decoder.dequeueOutputBuffer(info, waitMs * 1000L);
                     if (i < 0) {
