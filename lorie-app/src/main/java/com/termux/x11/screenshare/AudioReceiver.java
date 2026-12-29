@@ -136,6 +136,7 @@ final class AudioReceiver {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         MediaCodec decoder = null;
         AudioTrack track = null;
+        MacPcmPlayer player=null;
         long frames = 0, written = 0, lost = 0, late = 0;
         long decoded = 0, lastInputUs = -1;
         boolean again = false;
@@ -150,22 +151,41 @@ final class AudioReceiver {
             decoder = MediaCodec.createDecoderByType("audio/mp4a-latm");
             decoder.configure(format, null, null, 0);
             decoder.start();
-            int mask = AudioFormat.CHANNEL_OUT_STEREO;
-            int pcm = AudioFormat.ENCODING_PCM_16BIT;
-            int min = AudioTrack.getMinBufferSize(RATE, mask, pcm);
-            track = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
-                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
-                            .setChannelMask(mask).setEncoding(pcm).build())
-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
-            MacAudioBuffer buffer=clock.lowDelay ? new MacAudioBuffer(clock.fastAudio) : null;
+            AudioRoute route=AudioRoute.forScreenSharing(context);
+            if (clock.splitAudio) {
+                Thread owner=Thread.currentThread();
+                player=new MacPcmPlayer(route,clock.nativeAudio,new MacPcmPlayer.Sink() {
+                    public void anchor(int source,int stamp,long due,long now,long decodedAt) {
+                        synchronized (AudioReceiver.this) {
+                            if (worker==owner) clock.played(source,stamp,due,now);
+                        }
+                    }
+                    public void reset(int count) {
+                        synchronized (AudioReceiver.this) {
+                            if (worker!=owner) return;
+                            underruns+=count;
+                            clock.resetPlayout();
+                        }
+                    }
+                });
+                player.start();
+            } else {
+                int mask = AudioFormat.CHANNEL_OUT_STEREO;
+                int pcm = AudioFormat.ENCODING_PCM_16BIT;
+                int min = AudioTrack.getMinBufferSize(RATE, mask, pcm);
+                track = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+                        .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
+                                .setChannelMask(mask).setEncoding(pcm).build())
+                        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                        .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
+            }
+            MacAudioBuffer buffer=player==null && clock.lowDelay ? new MacAudioBuffer(clock.fastAudio) : null;
             if (buffer!=null) buffer.apply(track);
             MacPlayout playout=new MacPlayout();
             int reportedUnderruns=0;
-            AudioRoute route = AudioRoute.forScreenSharing(context);
-            AudioRoute.Playback playback = route.playback(track);
+            AudioRoute.Playback playback=player==null ? route.playback(track) : null;
             boolean playing = false, forwarding = false;
             long relayed = 0;
             long quietSince = 0;
@@ -186,6 +206,7 @@ final class AudioReceiver {
             int pollMs = AudioPlayout.POLL_MS;
             long nextRoute = 0, nextReport = SystemClock.elapsedRealtime()+10000;
             while (Thread.currentThread()==worker) {
+                if (player!=null) player.check();
                 byte[] storage=inbox.queue.poll(pollMs,java.util.concurrent.TimeUnit.MILLISECONDS);
                 pollMs = AudioPlayout.POLL_MS;
                 boolean submitted = false;
@@ -229,7 +250,10 @@ final class AudioReceiver {
                         long now = SystemClock.elapsedRealtime();
                         if (!reorder.active) {
                             int wait = forwarding ? 20 : AudioPlayout.REORDER_MS;
-                            if (!forwarding && playing) {
+                            if (!forwarding && player!=null && player.playing) {
+                                wait=Math.min(20,player.depth()*10);
+                                if (wait<AudioPlayout.REORDER_MS) shortened++;
+                            } else if (!forwarding && playing) {
                                 wait = AudioPlayout.gapWaitMs(written / BYTES_PER_FRAME,
                                         track.getPlaybackHeadPosition());
                                 if (wait < AudioPlayout.REORDER_MS) shortened++;
@@ -249,8 +273,11 @@ final class AudioReceiver {
                     byte[] data = gap == 0 ? pending.get(expected) : SILENCE;
                     if (clock.relayAudio(data, ssrc, (int)sample, System.nanoTime())) {
                         if (!forwarding) {
-                            if (playing) track.pause();
-                            track.flush();
+                            if (player!=null) player.flush();
+                            else {
+                                if (playing) track.pause();
+                                track.flush();
+                            }
                             decoder.flush();
                             lastInputUs = -1;
                             synchronized (this) {
@@ -288,7 +315,7 @@ final class AudioReceiver {
                 // the codec finishes just after submission. Borrow up to 2 ms
                 // from the existing poll budget only while the inbox is empty.
                 boolean recovering = recovery.active(inbox.arrivals.stalls, frames, playing);
-                boolean prompt = buffer!=null && buffer.fast() && !forwarding;
+                boolean prompt = (player!=null || (buffer!=null && buffer.fast())) && !forwarding;
                 int waitMs = AudioPlayout.decoderWaitMs(recovering || prompt, submitted, !pending.isEmpty(), inbox.queue);
                 while (!forwarding && Thread.currentThread() == worker) {
                     int i = decoder.dequeueOutputBuffer(info, waitMs * 1000L);
@@ -299,7 +326,8 @@ final class AudioReceiver {
                     waitMs = 0;
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
-                        if (info.size > 0) decoded++;
+                        if (info.size<=0) continue;
+                        decoded++;
                         // The Mac sends audio all the time: after 1 s of silence stop the track instead of playing
                         // zeros (HyperOS flagged 'long time zero data'); decoding goes on, so timing stays right
                         // Never start the mixer solely to play the initial silence.
@@ -310,7 +338,10 @@ final class AudioReceiver {
                         if (hasSound) quietSince = 0;
                         else if (quietSince == 0) quietSince = quietNow;
                         if (quietSince != 0 && quietNow - quietSince >= 1000) {
-                            if (buffer==null ? playing : MacPlayout.hasPcm(playing,written)) {
+                            if (player!=null) {
+                                if (written!=0) player.flush();
+                                written=0;
+                            } else if (buffer==null ? playing : MacPlayout.hasPcm(playing,written)) {
                                 if (playing) track.pause();
                                 track.flush();
                                 playing=false;
@@ -327,6 +358,12 @@ final class AudioReceiver {
                         long now = System.nanoTime();
                         if (lastFeedNs != 0) maxFeedGapNs = Math.max(maxFeedGapNs, now - lastFeedNs);
                         lastFeedNs = now;
+                        if (player!=null) {
+                            int sample=(int)((info.presentationTimeUs*RATE+500000)/1000000);
+                            written+=out.remaining();
+                            player.offer(out,ssrc,sample,hasSound);
+                            continue;
+                        }
                         long framesWritten=written/BYTES_PER_FRAME;
                         if (buffer!=null && playing) {
                             int count=track.getUnderrunCount();
@@ -393,13 +430,15 @@ final class AudioReceiver {
                 if (now >= nextRoute) {
                     if (buffer!=null && buffer.observe(track.getUnderrunCount(),now,false))
                         buffer.apply(track);
-                    playback.check(track, track.getRoutedDevice());
+                    if (player==null) playback.check(track, track.getRoutedDevice());
                     nextRoute = now + 500;
                 }
                 if (now >= nextReport) {
                     Log.i(TAG,"au="+frames+" direct="+forwarding+" direct_au="+relayed+" pcmFrames="+written/BYTES_PER_FRAME+" lost="+lost+" late="+late
                             +" audioHz="+clock.audio.rateHz()+" videoHz="+clock.video.rateHz()+" videoWaitMs="+clock.lastVideoWaitMs
-                            +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition())
+                            +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+(player==null ? track.getUnderrunCount() : player.underruns)
+                            +" playHead="+(player==null ? Integer.toUnsignedLong(track.getPlaybackHeadPosition()) : -1)
+                            +" pcmDrops="+(player==null ? 0 : player.drops)
                             +" queueDrops="+inbox.drops+" rejected="+rejected+" concealed="+concealed
                             +" shortWaits="+shortened+" arrivalGaps="+inbox.arrivals.gaps+" reordered="+inbox.arrivals.reordered
                             +" arrivalStalls="+inbox.arrivals.stalls+" lastStallMs="+inbox.arrivals.lastStallMs
@@ -423,6 +462,7 @@ final class AudioReceiver {
                 }
             }
         } finally {
+            if (player!=null) player.close();
             if (track != null) track.release();
             if (decoder != null) decoder.release();
             finished(again);

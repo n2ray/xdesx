@@ -161,6 +161,7 @@ final class MediaClock {
     }
     volatile boolean lowDelay;
     volatile boolean fastAudio, interactiveVideo;
+    volatile boolean splitAudio, nativeAudio;
 
     void interact(long now) {
         if (lowDelay) interactiveNs=now;
@@ -196,7 +197,8 @@ final class MediaClock {
                 // Recheck even for pictures already waiting when the input arrived.
                 // Keep reference frames. Rejoin the speaker timeline at +1 ms per 5 ms.
                 long recovery=Math.max(0,age-DRAG_GRACE_NS)/5;
-                return Math.min(dueNs,firstPacketNs+recovery);
+                long budget=splitAudio ? 5_000_000L : 0;
+                return Math.min(dueNs,firstPacketNs+budget+recovery);
             }
         }
         long drag = lastDragNs;

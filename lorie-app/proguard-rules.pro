@@ -21,3 +21,4 @@
 
 # app_process loads this entry point from the installed APK.
 -keep class com.termux.x11.OpenWorker { public static void main(java.lang.String[]); }
+-keep class com.termux.x11.screenshare.MacNativeAudio { native <methods>; }

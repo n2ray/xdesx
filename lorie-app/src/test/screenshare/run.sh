@@ -16,7 +16,7 @@ trap 'rm -rf "$out"' EXIT
 sources=$(ls "$src"/*.java | grep -v -e '/ScreenShareActivity\.java$' -e '/ScreenShareLoginActivity\.java$')
 checks=$(ls "$here"/com/termux/x11/screenshare/*Check.java)
 javac -nowarn -d "$out" -cp "$jar" \
-    "$here/android/util/Log.java" "$here/com/termux/x11/AudioRoute.java" "$here/com/termux/x11/ShareHub.java" \
+    "$here/android/os/Process.java" "$here/android/util/Log.java" "$here/com/termux/x11/AudioRoute.java" "$here/com/termux/x11/ShareHub.java" \
     "$here/com/termux/x11/TargetDisplay.java" "$here/com/termux/x11/app/R.java" "$here"/org/json/*.java "$src/../mac/Passthrough.java" $sources $checks
 for check in $checks; do
     name=$(basename "$check" .java)

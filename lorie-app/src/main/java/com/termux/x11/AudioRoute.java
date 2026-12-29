@@ -489,6 +489,11 @@ public final class AudioRoute {
         }
     }
 
+    public boolean usesSystemOutput() {
+        Request current=request;
+        return current==null || current.target==null;
+    }
+
     public Playback playback(AudioTrack track) {
         Playback playback = new Playback();
         playback.check(track, null);

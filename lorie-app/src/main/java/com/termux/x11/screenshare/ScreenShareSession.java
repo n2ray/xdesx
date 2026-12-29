@@ -1024,6 +1024,8 @@ public final class ScreenShareSession {
         if (closed) return;
         try (DirectSession d = new DirectSession(context, address, width, height, sizing.desktopW, sizing.desktopH, !host.fixed1080)) {
             transport = d;
+            d.clock.splitAudio=performance.splitAudio;
+            d.clock.nativeAudio=performance.nativeAudio;
             d.clock.fastAudio=performance.fastAudio;
             d.clock.interactiveVideo=performance.interactiveVideo;
             d.clock.lowDelay=performance.lowDelay;

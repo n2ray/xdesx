@@ -10,7 +10,7 @@ public final class MacPerformance {
             SOURCE="mac-source-rate", DIRECT="mac-direct-window";
     static final String FAST_AUDIO="mac-fast-audio", INTERACTIVE_VIDEO="mac-interactive-video";
     public final boolean lowDelay, window, source, direct;
-    final boolean fastAudio, interactiveVideo;
+    final boolean fastAudio, interactiveVideo, splitAudio, nativeAudio;
 
     public MacPerformance(boolean lowDelay, boolean window, boolean source, boolean direct) {
         this(lowDelay,window,source,direct,false,false);
@@ -18,8 +18,15 @@ public final class MacPerformance {
 
     MacPerformance(boolean lowDelay, boolean window, boolean source, boolean direct,
                    boolean fastAudio, boolean interactiveVideo) {
+        this(lowDelay,window,source,direct,fastAudio,interactiveVideo,false,false);
+    }
+
+    MacPerformance(boolean lowDelay, boolean window, boolean source, boolean direct,
+                   boolean fastAudio, boolean interactiveVideo, boolean split, boolean useNative) {
+        this.splitAudio=lowDelay && split;
+        this.nativeAudio=splitAudio && useNative;
         this.fastAudio=lowDelay && fastAudio;
-        this.interactiveVideo=this.fastAudio && interactiveVideo;
+        this.interactiveVideo=(this.fastAudio || splitAudio) && interactiveVideo;
         this.lowDelay=lowDelay;
         this.window=window;
         this.source=source;
@@ -30,6 +37,7 @@ public final class MacPerformance {
         SharedPreferences p=context.getSharedPreferences("desktop-graphics",Context.MODE_PRIVATE);
         return new MacPerformance(p.getBoolean(LOW_DELAY,false),p.getBoolean(WINDOW,false),
                 p.getBoolean(SOURCE,false),p.getBoolean(DIRECT,false),
-                p.getBoolean(FAST_AUDIO,false),p.getBoolean(INTERACTIVE_VIDEO,false));
+                p.getBoolean(FAST_AUDIO,false),p.getBoolean(INTERACTIVE_VIDEO,false),
+                p.getBoolean("mac-split-audio",false),p.getBoolean("mac-native-audio",false));
     }
 }
