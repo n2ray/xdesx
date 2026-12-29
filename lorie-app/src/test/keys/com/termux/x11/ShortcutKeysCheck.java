@@ -135,6 +135,13 @@ final class InputInjector {
     }
 }
 final class UhidKeyboard { static boolean owned(String name) { return false; } }
+// These JVM tests run with the optional Android refresh hint disabled.
+final class SurfaceProbe {
+    static boolean keyRate;
+    static void typing(LorieView viewer) {
+        throw new AssertionError("Unexpected refresh hint with typing boost disabled");
+    }
+}
 final class MainActivity {
     private static final MainActivity ONLY = new MainActivity();
     private final LorieView view = new LorieView();
