@@ -114,6 +114,10 @@ links["bin/xdesx-window"]=client.name
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",
             "include/cairo", "include/pango-1.0", "include/harfbuzz", "include/gdk-pixbuf-2.0",
             "include/atk-1.0", "include/libwnck-3.0", "include/freetype2"]
+probe=native/"libxdgpuprobe.so"
+subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=gnu11",
+    HERE/"gpu-probe.c","-landroid","-lEGL","-lGLESv3","-o",probe],check=True)
+links["bin/xdesx-gpu-probe"]=probe.name
 wm=native/"libxdwm.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11",
     *["-I"+str(prefix/i) for i in includes],

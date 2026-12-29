@@ -50,7 +50,9 @@
     <string name="xu_desktop_copy">加速視窗複製</string>
     <string name="xu_desktop_idle">降低首次按鍵延遲</string>
     <string name="xu_desktop_sparse">允許偶發的背景重繪</string>
-    <string name="xu_desktop_graphics_note">下次在 120 Hz 主螢幕上啟動桌面時生效。視窗複製和按鍵最佳化僅在驗證過的顯示驅動程式上啟用。關閉高更新率即可恢復相容模式。</string>
+    <string name="xu_desktop_response">連續按鍵時短暫提高更新率</string>
+    <string name="xu_desktop_cache">重用圖形自我檢測結果</string>
+    <string name="xu_desktop_graphics_note">下次在 120 Hz 主螢幕上啟動桌面時生效。關閉重用可重新檢測驅動程式，關閉高更新率可恢復相容模式。</string>
     <string name="xu_leave_fullscreen_on_screen_change">切換螢幕時退出全螢幕</string>
     <string name="xu_removable_drive">卸除式儲存裝置</string>
     <string name="xu_authorized">已授權</string>

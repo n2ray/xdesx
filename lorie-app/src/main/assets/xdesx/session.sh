@@ -27,6 +27,60 @@ trap 'stop_children; exit 1' TERM INT HUP
 export XDESK_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
 (
   unset LD_LIBRARY_PATH
+  # The X server inherits the decision, never the WM or desktop clients.
+  export XDESX_GPU_RESULT="" XDESX_GPU_LIMIT=off
+  unset XDESX_GPU_STATE
+  gpu_session() {
+    state="$PWD/cache/gpu3"
+    mkdir -p "$state" || return 1
+    export XDESX_GPU_STATE="$state"
+    # The probe ABI, system build and APK identity scope the cache. The actual
+    # renderer + GLES version must also match inside the X server on every hit.
+    identity="gpu3.2 ${XDESX_GPU_BUILD:-} ${CLASSPATH:-}"
+    result=""
+    source=probe
+    if [ -f "$state/armed" ]; then
+      rm -f "$state/armed" "$state/record" || return 1
+      echo "gpu3: previous startup incomplete, safe session" >&2
+      return 0
+    fi
+    if [ "${XDESX_GPU_CACHE:-0}" = 1 ] && [ -n "${XDESX_GPU_BUILD:-}" ] &&
+        [ -f "$state/record" ] && [ ! -L "$state/record" ] &&
+        [ "$(wc -c <"$state/record")" -le 2048 ]; then
+      {
+        IFS= read -r key && IFS= read -r digest && body=$(cat) &&
+        [ "$key" = "$identity" ] &&
+        [ "$digest" = "$(printf '%s' "$body" | sha256sum)" ] &&
+        { result="$body"; source=cache; }
+      } <"$state/record" || :
+    fi
+    if [ -z "$result" ]; then
+      if ! result=$(/system/bin/timeout -s KILL 2 "$PWD/bin/xdesx-gpu-probe" </dev/null); then
+        echo "gpu3: probe failed, safe session" >&2
+        return 0
+      fi
+      source=probe
+      if [ "${XDESX_GPU_CACHE:-0}" = 1 ] && [ -n "${XDESX_GPU_BUILD:-}" ] &&
+          tmp=$(mktemp "$state/cache.XXXXXX"); then
+        digest=$(printf '%s' "$result" | sha256sum) &&
+        printf '%s\n%s\n%s\n' "$identity" "$digest" "$result" >"$tmp" &&
+        mv -f "$tmp" "$state/record" || rm -f "$tmp"
+      fi
+    fi
+    # A runtime fault survives the next start. A fresh probe after that
+    # retries the capability without ever promoting it in the failing session.
+    limit=all
+    if [ -f "$state/limit" ]; then
+      limit=off
+      if IFS= read -r level <"$state/limit" && [ "$level" = copy ]; then limit=copy; fi
+      rm -f "$state/limit" "$state/record" || return 1
+    fi
+    export XDESX_GPU_RESULT="$result" XDESX_GPU_LIMIT="$limit"
+    echo "gpu3: source=$source limit=$limit" >&2
+  }
+  case "${XDESX_GLAMOR_SYNC:-off}" in
+    copy|idle|sparse) gpu_session || echo "gpu3: state unavailable, safe session" >&2 ;;
+  esac
   exec /system/bin/app_process / --nice-name=xdesx-x11 com.termux.x11.CmdEntryPoint :19 -ac -nolisten tcp -nolisten local
 ) &
 server=$!

@@ -36,6 +36,7 @@
 #endif
 #include "glamor_priv.h"
 #include "buffer.h"
+#include "gpu-guard.h"
 
 void lorieUnregisterBuffer(LorieBuffer* buffer);
 
@@ -73,28 +74,42 @@ void xdesxDesktopKeyDown(void) {
         xdesxKeyDown(&desktopIdle, todAdesso(CLOCK_MONOTONIC), desktopSparse);
 }
 
+void xdesxGraphicsFault(Bool copyFailure) {
+    gpuTrip(copyFailure);
+    desktopKeys = desktopSparse = FALSE;
+    desktopIdle = (XdesxIdle){0};
+    if (copyFailure) xdesxBlit = FALSE;
+    log(WARN, "gpu3: %s failed, protected reads, blit=%d",
+        copyFailure ? "copy" : "fence", xdesxBlit);
+}
+
 Bool xdesxIdleFence(void) {
     if (!desktopIdle.armed || !xdesxTakeIdle(&desktopIdle, todAdesso(CLOCK_MONOTONIC)))
         return FALSE;
+    /* Do not attribute an earlier GL error to this fence. */
+    if (glGetError() != GL_NO_ERROR) return FALSE;
     GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!fence)
-        return FALSE;
-    glFlush();
-    glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
-    glDeleteSync(fence);
-    return TRUE;
+    if (fence) {
+        glFlush();
+        glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
+        glDeleteSync(fence);
+        if (glGetError() == GL_NO_ERROR) return TRUE;
+    }
+    xdesxGraphicsFault(FALSE);
+    return FALSE;
 }
 
 static void configureDesktopSync(void) {
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     const char *version = (const char *)glGetString(GL_VERSION);
     const char *mode = getenv("XDESX_GLAMOR_SYNC");
-    Bool supported = renderer && !strcmp(renderer, "Adreno (TM) 830") &&
-                     version && strstr(version, "V@0800.75.1 ") && epoxy_gl_version() >= 30;
+    int caps = gpuStart(renderer, version, epoxy_gl_version());
+    Bool idle = mode && !strcmp(mode, "idle");
+    Bool sparse = mode && !strcmp(mode, "sparse");
     desktopIdle = (XdesxIdle){0};
-    desktopSparse = supported && mode && !strcmp(mode, "sparse");
-    desktopKeys = desktopSparse || (supported && mode && !strcmp(mode, "idle"));
-    xdesxBlit = desktopKeys || (supported && mode && !strcmp(mode, "copy"));
+    xdesxBlit = (caps & 1) && (idle || sparse || (mode && !strcmp(mode, "copy")));
+    desktopKeys = xdesxBlit && (caps & 2) && (idle || sparse);
+    desktopSparse = desktopKeys && sparse;
     log(INFO, "xdesx: blit=%d idle-fence=%d sparse=%d", xdesxBlit, desktopKeys, desktopSparse);
 }
 
@@ -633,6 +648,7 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
         eglDestroySyncKHR(todDpy, sync);
     }
     if (fd < 0) {
+        if (desktopKeys) xdesxGraphicsFault(FALSE);
         log(ERROR, "android-window: no native fence (0x%x), glFinish", eglGetError());
         glFinish();
         fd = open("/dev/null", O_RDONLY | O_CLOEXEC);   // always readable: already done
@@ -641,6 +657,7 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
     }
     fds[0] = fd;
     strides[0] = offsets[0] = 0;
+    if (gpuBootPending) gpuReady();
     if (desktopKeys) xdesxExported(&desktopIdle, todAdesso(CLOCK_MONOTONIC));
     *modifier = 0x58443346ULL;
     return 1;

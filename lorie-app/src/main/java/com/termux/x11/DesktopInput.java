@@ -16,6 +16,10 @@ final class DesktopInput implements InputSink {
     private static final float WHEEL_STEP = 120f;
     private static final long RESAY_HIDDEN_MS = 1000;
     private boolean cursorHidden;
+    private final KeySequence typing=new KeySequence();
+    private void noteKey(LorieView v,int scan,boolean down) {
+        if (SurfaceProbe.keyRate && typing.press(v,scan,down,System.nanoTime())) SurfaceProbe.typing(v);
+    }
     private LorieView fingerOwner;
 
     void fingerCursor(LorieView v) {
@@ -361,9 +365,11 @@ final class DesktopInput implements InputSink {
             else keyboardIds.remove(scan);
             int sym = useAndroidLayout ? layoutSymbol(physical, scan) : 0;
             captured.put(scan, sym);
+            noteKey(v,scan,true);
             if (sym != 0) v.sendLayoutKey(sym, true);
             else v.sendKeyboardKey(scan, true);
         } else if (value == 0) {
+            noteKey(v,scan,false);
             Integer sym = captured.remove(scan);
             if (sym == null) return;
             if (sym != 0) v.sendLayoutKey(sym, false);
@@ -400,6 +406,7 @@ final class DesktopInput implements InputSink {
     }
 
     void resetCapturedKeys() {
+        typing.reset();
         if (capturedMac != null)
             for (int scan : captured.keySet()) capturedMac.keyWithLayout(scan, 0, false);
         capturedMac = null;
@@ -424,6 +431,7 @@ final class DesktopInput implements InputSink {
 
     @Override public void key(int scan, boolean down) {
         LorieView v = view();
+        noteKey(v,scan,down);
         if (v != null) v.sendKeyEvent(scan, 0, down);
     }
 

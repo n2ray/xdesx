@@ -1,6 +1,6 @@
 --- a/glamor/glamor_copy.c
 +++ b/glamor/glamor_copy.c
-@@ -374,6 +374,47 @@
+@@ -374,6 +374,51 @@
      BoxRec bounds = glamor_no_rendering_bounds();
 
      glamor_make_current(glamor_priv);
@@ -15,7 +15,7 @@
 +        src_priv->type==GLAMOR_TEXTURE_ONLY && dst_priv->type==GLAMOR_TEXTURE_ONLY &&
 +        src_priv->fbo && dst_priv->fbo && src_priv->fbo->fb && dst_priv->fbo->fb &&
 +        src_priv->fbo->fb!=dst_priv->fbo->fb && src_priv->fbo->tex!=dst_priv->fbo->tex &&
-+        epoxy_gl_version()>=30) {
++        epoxy_gl_version()>=30 && glGetError()==GL_NO_ERROR) {
 +        glamor_get_drawable_deltas(src,src_pixmap,&src_off_x,&src_off_y);
 +        glamor_get_drawable_deltas(dst,dst_pixmap,&dst_off_x,&dst_off_y);
 +        GLint rd,wr;
@@ -23,32 +23,36 @@
 +        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&wr);
 +        GLboolean clipped=glIsEnabled(GL_SCISSOR_TEST);
 +        if(clipped)glDisable(GL_SCISSOR_TEST);
-+        glBindFramebuffer(GL_READ_FRAMEBUFFER,src_priv->fbo->fb);
-+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dst_priv->fbo->fb);
-+        if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE ||
-+           glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
-+            glBindFramebuffer(GL_READ_FRAMEBUFFER,rd);
-+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,wr);
-+            if(clipped)glEnable(GL_SCISSOR_TEST);
-+            goto regular_copy;
-+        }
-+        for(int i=0;i<nbox;i++){
++        /* Ordinary GXcopy is idempotent and source and destination are
++         * distinct. If a batch fails, replay it with the original shader. */
++        Bool bindRead=(GLuint)rd!=src_priv->fbo->fb;
++        Bool bindDraw=(GLuint)wr!=dst_priv->fbo->fb;
++        if(bindRead)glBindFramebuffer(GL_READ_FRAMEBUFFER,src_priv->fbo->fb);
++        if(bindDraw)glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dst_priv->fbo->fb);
++        Bool ready=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE &&
++                   glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
++        for(int i=0;ready && i<nbox;i++){
 +            int sx=box[i].x1+src_off_x+dx,sy=box[i].y1+src_off_y+dy;
 +            int x=box[i].x1+dst_off_x,y=box[i].y1+dst_off_y;
 +            int w=box[i].x2-box[i].x1,h=box[i].y2-box[i].y1;
 +            glBlitFramebuffer(sx,sy,sx+w,sy+h,x,y,x+w,y+h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
 +        }
-+        dst_priv->fbo->tod_scritta=tod_generazione;
-+        glBindFramebuffer(GL_READ_FRAMEBUFFER,rd);
-+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,wr);
++        if(bindRead)glBindFramebuffer(GL_READ_FRAMEBUFFER,rd);
++        if(bindDraw)glBindFramebuffer(GL_DRAW_FRAMEBUFFER,wr);
 +        if(clipped)glEnable(GL_SCISSOR_TEST);
++        GLenum error=glGetError();
++        if(!ready || error!=GL_NO_ERROR){
++            xdesxGraphicsFault(TRUE);
++            goto regular_copy;
++        }
++        dst_priv->fbo->tod_scritta=tod_generazione;
 +        return TRUE;
 +    }
 +regular_copy: ;
 
      if (gc && !glamor_set_planemask(gc->depth, gc->planemask))
          goto bail_ctx;
-@@ -643,7 +684,7 @@
+@@ -643,7 +688,7 @@
      if (nbox == 0)
          return FALSE;
 
@@ -71,12 +75,13 @@
      glBindFramebuffer(GL_FRAMEBUFFER, vecchio);
 --- a/glamor/glamor_priv.h
 +++ b/glamor/glamor_priv.h
-@@ -518,6 +518,8 @@
+@@ -518,6 +518,9 @@
 
  /* tod: vedi glamor_pixmap.c */
  extern unsigned tod_generazione;
 +extern Bool xdesxBlit;
 +Bool xdesxIdleFence(void);
++void xdesxGraphicsFault(Bool copyFailure);
  void tod_prima_di_leggere(glamor_pixmap_fbo *fbo);
 
  static inline glamor_pixmap_fbo *

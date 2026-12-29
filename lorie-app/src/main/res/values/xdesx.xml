@@ -50,7 +50,9 @@
     <string name="xu_desktop_copy">Accelerate window copies</string>
     <string name="xu_desktop_idle">Reduce first key delay</string>
     <string name="xu_desktop_sparse">Allow occasional background redraws</string>
-    <string name="xu_desktop_graphics_note">Changes apply next time you start the desktop on a 120 Hz primary display. Copy and keyboard optimizations require a tested GPU driver. Turn off high refresh rate to restore compatibility mode.</string>
+    <string name="xu_desktop_response">Boost refresh rate while typing</string>
+    <string name="xu_desktop_cache">Reuse verified graphics results</string>
+    <string name="xu_desktop_graphics_note">Changes apply at the next desktop start on a 120 Hz primary display. Turn off reuse to retest the driver. Turn off high refresh rate to restore compatibility mode.</string>
     <string name="xu_leave_fullscreen_on_screen_change">Leave fullscreen when the screen changes</string>
     <string name="xu_window_input_unavailable">Could not route the keyboard and mouse to this window.</string>
     <string name="xu_removable_drive">Removable drive</string>

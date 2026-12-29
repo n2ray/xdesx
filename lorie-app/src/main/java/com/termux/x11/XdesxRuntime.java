@@ -543,6 +543,10 @@ final class XdesxRuntime {
                     graphics.getBoolean(DesktopExperiment.COPY,true),
                     graphics.getBoolean(DesktopExperiment.IDLE,true),
                     graphics.getBoolean(DesktopExperiment.SPARSE,true));
+            env.put("XDESX_GPU_BUILD",android.os.Build.FINGERPRINT);
+            env.put("XDESX_GPU_CACHE",graphics.getBoolean(DesktopExperiment.CACHE,true) ? "1" : "0");
+            SurfaceProbe.keyRate="1".equals(env.get("XDESX_WM_ADAPT")) &&
+                    graphics.getBoolean(DesktopExperiment.RESPONSE,true);
             boolean layers=trial.mode.isEmpty() || trial.mode.equals("layers");
             if (trial.trace) {
                 env.put("XDESX_START_MS",String.valueOf(start));

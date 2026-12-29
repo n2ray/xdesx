@@ -557,8 +557,10 @@ final class XdesxPhoneControls {
                     DesktopExperiment.GRAPHICS,android.content.Context.MODE_PRIVATE);
             graphicsSwitch(body,graphics,DesktopExperiment.FAST,R.string.xu_desktop_fast);
             if (graphics.getBoolean(DesktopExperiment.FAST,true)) {
+                graphicsSwitch(body,graphics,DesktopExperiment.RESPONSE,R.string.xu_desktop_response);
                 graphicsSwitch(body,graphics,DesktopExperiment.COPY,R.string.xu_desktop_copy);
                 if (graphics.getBoolean(DesktopExperiment.COPY,true)) {
+                    graphicsSwitch(body,graphics,DesktopExperiment.CACHE,R.string.xu_desktop_cache);
                     graphicsSwitch(body,graphics,DesktopExperiment.IDLE,R.string.xu_desktop_idle);
                     if (graphics.getBoolean(DesktopExperiment.IDLE,true))
                         graphicsSwitch(body,graphics,DesktopExperiment.SPARSE,R.string.xu_desktop_sparse);

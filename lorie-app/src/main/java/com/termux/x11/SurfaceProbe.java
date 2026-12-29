@@ -75,6 +75,7 @@ final class SurfaceProbe {
                 if (scene) {
                     // Every desktop frame waits for this thread, like the other display workers.
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+                    if (!gpu) activeViewer=view;
                     boolean done = live(output, fd, viewport.left, viewport.top,
                             viewport.width(), viewport.height(), desktop.x, desktop.y, gpu);
                     Log.i("XDesX", "Window layers " + (done ? "closed" : "disconnected"));
@@ -85,6 +86,7 @@ final class SurfaceProbe {
             } catch (LinkageError | RuntimeException e) {
                 Log.w("XDesX", "Surface probe unavailable", e);
             } finally {
+                if (scene) activeViewer=null;
                 main.post(() -> {
                     if (scene) view.unbindLive(stop);
                     else view.unbindProbe(stop);
@@ -114,6 +116,23 @@ final class SurfaceProbe {
             ParcelFileDescriptor next = waiting;
             waiting = null;
             begin(next, true);
+        }
+    }
+
+    static volatile boolean keyRate;
+    private static volatile LorieView activeViewer;
+    private static native void typingRate(int hz);
+
+    static void typing(LorieView viewer) {
+        if (!keyRate || activeViewer!=viewer || viewer==null) return;
+        android.view.Display d=viewer.getDisplay();
+        if (d==null || !d.isValid() || !viewer.hasWindowFocus()) return;
+        try {
+            int hz=Math.round(LorieView.desktopRate(d,d.getDisplayId()));
+            if (hz>=90) typingRate(Math.min(120,hz));
+        } catch (RuntimeException | LinkageError unavailable) {
+            keyRate=false;
+            Log.w("XDesX","Typing refresh unavailable",unavailable);
         }
     }
 

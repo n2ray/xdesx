@@ -65,7 +65,8 @@ final class DesktopExperiment {
     }
 
     static final String GRAPHICS="desktop-graphics", FAST="high-refresh",
-            COPY="copy", IDLE="idle", SPARSE="sparse";
+            COPY="copy", IDLE="idle", SPARSE="sparse",
+            CACHE="probe-cache", RESPONSE="key-rate";
 
     static DesktopExperiment begin(File prefix,Map<String,String> env) {
         return begin(prefix,env,false,false,false,false);

@@ -49,7 +49,9 @@
     <string name="xu_desktop_copy">加速窗口复制</string>
     <string name="xu_desktop_idle">降低首次按键延迟</string>
     <string name="xu_desktop_sparse">允许偶发的后台重绘</string>
-    <string name="xu_desktop_graphics_note">下次在 120 Hz 主屏上启动桌面时生效。窗口复制和按键优化仅在验证过的显卡驱动上启用。关闭高刷新率即可恢复兼容模式。</string>
+    <string name="xu_desktop_response">连续按键时短暂提高刷新率</string>
+    <string name="xu_desktop_cache">复用图形自检结果</string>
+    <string name="xu_desktop_graphics_note">下次在 120 Hz 主屏上启动桌面时生效。关闭复用可重新检测驱动，关闭高刷新率可恢复兼容模式。</string>
     <string name="xu_leave_fullscreen_on_screen_change">切换屏幕时退出全屏</string>
     <string name="xu_window_input_unavailable">无法将键鼠直通到这个窗口。</string>
     <string name="xu_removable_drive">移动存储设备</string>

@@ -19,6 +19,13 @@
 #include <sys/time.h>
 #include "live-placement.h"
 #include "live-motion.h"
+#include "typing-rate.h"
+#ifdef __ANDROID__
+JNIEXPORT void JNICALL Java_com_termux_x11_SurfaceProbe_typingRate(JNIEnv *env,jclass type,jint hz) {
+    (void)env; (void)type;
+    request_typing(live_now_ns(),hz);
+}
+#endif
 
 typedef struct {
     LiveItem item;
@@ -32,6 +39,7 @@ typedef struct {
     uint32_t proxy;
     bool opaque; /* as last told to Android, whose default is translucent */
     ARect src, dst;
+    int typing_hz;
 } Child;
 
 /* An entire stack can be replaced in one atomic transaction. Keep the old
@@ -76,7 +84,30 @@ typedef struct {
     unsigned frames, copies, imports, peak_layers, peak_pending;
     uint64_t peak_bytes;
     size_t peak_fences;
+    uint64_t typing_deadline;
+    unsigned typing_frames;
 } Scene;
+
+/* A single deadline, serviced by the existing poll loop, never an idle
+ * heartbeat. Zero cancels the seamless vote on every still-attached layer. */
+#ifdef __ANDROID__
+static void end_typing(Scene *s) {
+    ASurfaceTransaction *t=ASurfaceTransaction_create();
+    if (!t) {
+        s->typing_deadline=live_now_ns()+100000000;
+        return;
+    }
+    for (int i=0;i<CAPACITY;i++) {
+        Child *c=&s->pool[i];
+        if (!c->layer || !c->typing_hz) continue;
+        ASurfaceTransaction_setFrameRate(t,c->layer,0,ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);
+        c->typing_hz=0;
+    }
+    ASurfaceTransaction_apply(t);
+    ASurfaceTransaction_delete(t);
+    s->typing_deadline=0;
+}
+#endif
 
 static void completed(void *cookie, ASurfaceTransactionStats *stats) {
     Receipt *r = cookie;
@@ -178,7 +209,16 @@ static bool wait_for_frame(Scene *s, int fd) {
             p[++n] = (struct pollfd){.fd=s->pending[i].fd, .events=POLLIN};
         }
         int rc;
-        do rc = poll(p, n+1, s->deferred ? 35 : -1); while (rc < 0 && errno == EINTR);
+        int delay=s->deferred ? 35 : -1;
+#ifdef __ANDROID__
+        if (s->typing_deadline) {
+            delay=typing_timeout(s->typing_deadline,live_now_ns(),delay);
+            if (!delay) { end_typing(s); continue; }
+        }
+#endif
+        rc=poll(p,n+1,delay);
+        if (rc<0 && errno==EINTR) continue;
+        if (!rc && s->typing_deadline && !s->deferred) continue;
         if (!rc && s->deferred) {
             if (!drain_pipeline(s)) return false;
             continue;
@@ -553,6 +593,10 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
     if (!valid_frame(s, f)) return false;
     uint64_t now=adaptive ? live_now_ns() : 0;
     bool hot=!adaptive || fast_arrivals(s,now);
+#ifdef __ANDROID__
+    int typing=elastic ? typing_frame(now) : 0;
+    Child *recipient=NULL;
+#endif
     /* A 2->3 transition must finish synchronously: the following triple
      * rotation may revisit the previous slot just replaced by this frame. */
     bool was_pair=s->pair;
@@ -654,6 +698,9 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
                 return false;
             }
             ASurfaceTransaction_setBuffer(t, c->layer, c->buffers[p->slot], copy);
+#ifdef __ANDROID__
+            recipient=c;
+#endif
 
             ++s->copies;
             ++s->buffers;
@@ -662,6 +709,24 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
         c->z = order[i];
         ++changed;
     }
+#ifdef __ANDROID__
+    /* Only a quiet, single-window key response can take this path. Keep
+     * the two-buffer serial protocol and every acquire and release fence. */
+    if (typing && !hot && !s->phase60 && recipient && changed==1 &&
+        s->buffers==1 && !s->geometry && !s->restack && !s->retired) {
+        if (recipient->typing_hz!=typing) {
+            ASurfaceTransaction_setFrameRate(t,recipient->layer,(float)typing,
+                                             ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);
+            recipient->typing_hz=typing;
+        }
+        ASurfaceTransaction_setDesiredPresentTime(t,(int64_t)live_now_ns());
+        s->typing_deadline=now+220000000;
+        ++s->typing_frames;
+#ifdef XD_LAB_TIMING
+        __android_log_print(ANDROID_LOG_INFO,"PipelineLab","typing_vote=%d count=%u",typing,s->typing_frames);
+#endif
+    }
+#endif
     if (changed > s->peak_pending) s->peak_pending = changed;
     if (content_only && changed==dirty) {
         s->last_latch=0;
@@ -741,6 +806,10 @@ done:
     if (unified && !ok) __android_log_print(ANDROID_LOG_WARN,"XDesX",
         "Unified GPU fallback after %u frames",s.frames);
     if (!drain_pipeline(&s)) ok=false;
+    if (s.typing_frames)
+        __android_log_print(ANDROID_LOG_INFO,"XDesX","typing frames=%u",s.typing_frames);
+    atomic_store(&typing_content,0);
+    atomic_store(&typing_request,0);
     clear_scene(&s);
     __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates"
                         ", peak-layers=%u peak-resident-bytes=%llu peak-transaction-layers=%u peak-fences=%zu",
