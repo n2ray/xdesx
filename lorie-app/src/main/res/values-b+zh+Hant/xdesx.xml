@@ -45,6 +45,12 @@
     <string name="xu_output_handoff_failed">桌面無法在此外接螢幕上開啟，可繼續在手機上使用。</string>
     <string name="xu_output_mirror_only">這塊外接螢幕目前只鏡像手機，桌面無法在上面開啟。請在系統設定中將其改為「延伸」或桌面模式，xdesx 會自動把桌面移過去。</string>
     <string name="xu_phone_landscape_trackpad">橫向觸控板模式</string>
+    <string name="xu_desktop_graphics">桌面圖形</string>
+    <string name="xu_desktop_fast">高更新率</string>
+    <string name="xu_desktop_copy">加速視窗複製</string>
+    <string name="xu_desktop_idle">降低首次按鍵延遲</string>
+    <string name="xu_desktop_sparse">允許偶發的背景重繪</string>
+    <string name="xu_desktop_graphics_note">下次在 120 Hz 主螢幕上啟動桌面時生效。視窗複製和按鍵最佳化僅在驗證過的顯示驅動程式上啟用。關閉高更新率即可恢復相容模式。</string>
     <string name="xu_leave_fullscreen_on_screen_change">切換螢幕時退出全螢幕</string>
     <string name="xu_removable_drive">卸除式儲存裝置</string>
     <string name="xu_authorized">已授權</string>

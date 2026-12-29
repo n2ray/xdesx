@@ -13,19 +13,19 @@
  * region means that slot has no usable history and needs a full copy.
  * The regions live on the X server, in unscaled pixmap coordinates. */
 typedef struct {
-    XserverRegion stale[LIVE_SLOTS];
-    unsigned updates[LIVE_SLOTS];
+    XserverRegion stale[LIVE_CAP_SLOTS];
+    unsigned updates[LIVE_CAP_SLOTS];
 } LiveDamage;
 
 static inline void live_reset_damage(Display *d, LiveDamage *damage) {
-    for (int i=0; i<LIVE_SLOTS; ++i) {
+    for (int i=0; i<LIVE_CAP_SLOTS; ++i) {
         if (damage->stale[i]) XFixesDestroyRegion(d,damage->stale[i]);
     }
     *damage=(LiveDamage){0};
 }
 
 static inline void live_accumulate_damage(Display *d, LiveDamage *damage, XserverRegion area) {
-    for (int i=0; i<LIVE_SLOTS; ++i) {
+    for (int i=0; i<LIVE_CAP_SLOTS; ++i) {
         XserverRegion stale=damage->stale[i];
         if (!stale) continue;
         /* Bound work if the consumer stalls while the window animates. */

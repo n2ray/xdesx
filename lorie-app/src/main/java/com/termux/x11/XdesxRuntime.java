@@ -146,7 +146,7 @@ final class XdesxRuntime {
      *
      * @return true when this call is the start (its thread runs it), false when a desktop was already starting or running
      */
-    boolean start(XdesxNotifications notifications, DesktopWidgets widgets, Menu menu, ResizeGate gate) {
+    boolean start(boolean primary,XdesxNotifications notifications, DesktopWidgets widgets, Menu menu, ResizeGate gate) {
         this.widgets=widgets;
         this.notifications=notifications; this.menu=menu; this.gate=gate;
         int token=state.start();
@@ -159,7 +159,7 @@ final class XdesxRuntime {
             }
             return false;
         }
-        new Thread(() -> run(token),"xdesx-start").start();
+        new Thread(() -> run(token,primary),"xdesx-start").start();
         return true;
     }
 
@@ -483,7 +483,7 @@ final class XdesxRuntime {
      * then nothing is spawned - or it ends the desktop that was spawned, never neither of the two (beta.50: run() reset
      * the flag its close had set, and a start that was meant to be cancelled started a second shell).
      */
-    private void run(int token) {
+    private void run(int token,boolean primary) {
         long start=android.os.SystemClock.uptimeMillis();
         try {
             // close() may cancel a start while it is unpacking. Only the background starters
@@ -497,7 +497,7 @@ final class XdesxRuntime {
                 if (!state.current(token)) return;
                 apps=Collections.emptyList();
                 configure();
-                spawn(token,start);
+                spawn(token,start,primary);
             }
             if (!state.current(token)) return;
             android.util.Log.i("XDesX","desktop shell spawned after "+(android.os.SystemClock.uptimeMillis()-start)+" ms");
@@ -518,7 +518,7 @@ final class XdesxRuntime {
     }
 
     /** The desktop's shell, with the environment it draws in; the socket it opens windows through is this start's own. */
-    private void spawn(int token,long start) throws IOException {
+    private void spawn(int token,long start,boolean primary) throws IOException {
         String dir=prefix.getPath();
         socketName="xdesx-menu-"+UUID.randomUUID();
         ProcessBuilder b=new ProcessBuilder("/system/bin/sh",script(context).getPath()).directory(prefix);
@@ -536,7 +536,13 @@ final class XdesxRuntime {
         b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
         synchronized(this) {
             if (!state.current(token)) return;
-            DesktopExperiment trial=DesktopExperiment.begin(prefix,env);
+            android.content.SharedPreferences graphics=context.getSharedPreferences(
+                    DesktopExperiment.GRAPHICS,Context.MODE_PRIVATE);
+            DesktopExperiment trial=DesktopExperiment.begin(prefix,env,
+                    primary && graphics.getBoolean(DesktopExperiment.FAST,true),
+                    graphics.getBoolean(DesktopExperiment.COPY,true),
+                    graphics.getBoolean(DesktopExperiment.IDLE,true),
+                    graphics.getBoolean(DesktopExperiment.SPARSE,true));
             boolean layers=trial.mode.isEmpty() || trial.mode.equals("layers");
             if (trial.trace) {
                 env.put("XDESX_START_MS",String.valueOf(start));

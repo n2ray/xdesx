@@ -64,7 +64,15 @@ final class DesktopExperiment {
         return true;
     }
 
-    static synchronized DesktopExperiment begin(File prefix,Map<String,String> env) {
+    static final String GRAPHICS="desktop-graphics", FAST="high-refresh",
+            COPY="copy", IDLE="idle", SPARSE="sparse";
+
+    static DesktopExperiment begin(File prefix,Map<String,String> env) {
+        return begin(prefix,env,false,false,false,false);
+    }
+
+    static synchronized DesktopExperiment begin(File prefix,Map<String,String> env,
+            boolean fast,boolean copy,boolean idle,boolean sparse) {
         DesktopExperiment next=new DesktopExperiment("");
         Path p=prefix.toPath().resolve(REQUEST);
         try {
@@ -80,7 +88,15 @@ final class DesktopExperiment {
         env.put("XDESX_WM_TRIAL",next.mode);
         env.put("XDESX_WM_TRACE",next.trace?"1":"0");
         env.put("XDESX_WM_DAMAGE",next.damage?"1":"0");
-        env.put("XDESX_WM_ASYNC",next.async?"1":"0");
+        // Keep explicit diagnostic modes on their own protocol and buffer policy.
+        boolean pipeline=fast && next.mode.isEmpty() && !next.trace;
+        env.put("XDESX_WM_ASYNC",pipeline || next.async ? "1":"0");
+        env.put("XDESX_WM_PIPE",pipeline?"1":"0");
+        env.put("XDESX_WM_ADAPT",pipeline?"1":"0");
+        env.put("XDESX_WM_ELASTIC",pipeline?"1":"0");
+        String sync="off";
+        if (pipeline && copy) sync=idle ? (sparse ? "sparse":"idle") : "copy";
+        env.put("XDESX_GLAMOR_SYNC",sync);
         env.put("XDESX_WM_COMPACT",next.compact?"1":"0");
         env.put("XDESX_WM_GPU",next.gpu?"1":"0");
         env.put("XDESX_WM_MOTION",next.motion?"1":"0");

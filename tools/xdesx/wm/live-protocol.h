@@ -5,8 +5,10 @@
 
 /* Local, same ABI, same UID only. After the menu line, the receiver sends
  * LIVE_READY. Frames carry a v2 prefix and an optional v3 suffix. For each LIVE_NEW in
- * stacking order the receiver then sends LIVE_READY before EACH of its two
- * handles. No writes may follow the handles until LIVE_DONE. The transaction
+ * stacking order the receiver then sends LIVE_READY before EACH of its two (PIPE: three)
+ * handles. Wait for LIVE_DONE or, only for PIPE, LIVE_CREDIT.
+ * CREDIT allows the next cyclic slot, never reuse of the previous slot.
+ * It guarantees completion through the transaction before the current one. The transaction
  * consumes the whole stack; absent entries are retired. LIVE_DONE guarantees
  * that each replaced input is safe to reuse. The GPU compositor owns its
  * private output buffers independently. */
@@ -20,8 +22,12 @@
 enum {
     /* Decorations consume a layer too. The byte limit applies to the whole
      * visible stack, not to each application or each of its buffers. */
-    LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2,
-    /* Local compositor storage only. The wire still exchanges two slots per input. */
+    LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2, LIVE_CAP_SLOTS = 3, LIVE_CREDIT = 0x73, LIVE_PIPE = 16, LIVE_ADAPT = 32,
+    /* ELASTIC starts at slot zero and sends a handle only on first use of
+     * each slot. PAIR acknowledges a full drain. Discard slot 2 (1 if 2 is current) and
+     * rotate 0/1 until CREDIT resumes. Never overwrite the current image. */
+    LIVE_ELASTIC = 64, LIVE_PAIR = 0x74,
+    /* Local compositor storage only. GPU input mode uses two slots per input. */
     GPU_OUTPUT_SLOTS = 3,
     /* OPAQUE: every pixel of the item is solid. Android may skip blending it
      * and drop whatever it covers. */
@@ -29,6 +35,9 @@ enum {
     LIVE_ACQUIRE = 1, LIVE_TRACE = 2, LIVE_DIRECT = 4, LIVE_MOTION = 8, LIVE_TRACE_LIMIT = 6000,
     LIVE_BYTES = 192 * 1024 * 1024
 };
+static inline unsigned live_next_slot(unsigned slot, unsigned slots, int pair) {
+    return pair ? (slot==0 ? 1u : 0u) : (slot+1)%slots;
+}
 typedef struct {
     uint32_t id; /* unique nonzero pixmap generation, not XID */
     int32_t x, y;

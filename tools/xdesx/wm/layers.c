@@ -58,7 +58,7 @@ struct Layers {
 #ifdef LIVE_OUTPUT
     Atom status, proxy_key, frame_for;
     LiveOutput *live;
-    bool changed, requested, layout_changed, partial, gpu;
+    bool prefer_damage, changed, requested, layout_changed, partial, gpu;
     uint32_t wallpaper_id;
     uint64_t blocked_bytes;
     unsigned retries;
@@ -687,6 +687,9 @@ void layers_wait(Layers *s) {
         int n = poll(fds,2,(int)delay);
         alarm(left);
         if (n<0) continue;
+        /* Fold damage already waiting on X into the next available credit.
+         * The event loop still forces a submission after 64 queued events. */
+        if (s->prefer_damage && fds[1].revents && (fds[0].revents & POLLIN) && XPending(s->d)) break;
         if (!n || fds[1].revents) layers_present(s);
         if (fds[0].revents && XPending(s->d)) break;
     }
@@ -886,6 +889,8 @@ Layers *layers_start(Display *display, Window owner, bool (*is_desktop)(Window))
     s->selection = selection;
     s->frame_style = XInternAtom(display,"_XDESX_FRAME_STYLE",False);
 #ifdef LIVE_OUTPUT
+    const char *adapt=getenv("XDESX_WM_ADAPT");
+    s->prefer_damage = adapt && !strcmp(adapt,"1");
     const char *gpu=getenv("XDESX_WM_GPU");
     s->gpu=gpu && !strcmp(gpu,"1");
     const char *compact=getenv("XDESX_WM_COMPACT");

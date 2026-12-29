@@ -14,6 +14,23 @@ public final class DesktopExperimentCheck {
         Path trial=dir.resolve(DesktopExperiment.REQUEST);
         try {
             java.util.Map<String,String> env=new java.util.HashMap<>();
+            DesktopExperiment.begin(dir.toFile(),env,true,true,true,true);
+            for (String key : new String[]{"ASYNC","PIPE","ADAPT","ELASTIC"})
+                expect("1".equals(env.get("XDESX_WM_"+key)));
+            expect("sparse".equals(env.get("XDESX_GLAMOR_SYNC")));
+            DesktopExperiment.begin(dir.toFile(),env,true,true,true,false);
+            expect("idle".equals(env.get("XDESX_GLAMOR_SYNC")));
+            DesktopExperiment.begin(dir.toFile(),env,true,true,false,true);
+            expect("copy".equals(env.get("XDESX_GLAMOR_SYNC")));
+            DesktopExperiment.begin(dir.toFile(),env,true,false,true,true);
+            expect("off".equals(env.get("XDESX_GLAMOR_SYNC")));
+            DesktopExperiment.begin(dir.toFile(),env,false,true,true,true);
+            for (String key : new String[]{"ASYNC","PIPE","ADAPT","ELASTIC"})
+                expect("0".equals(env.get("XDESX_WM_"+key)));
+            expect("off".equals(env.get("XDESX_GLAMOR_SYNC")));
+            DesktopExperiment.request(dir.toFile(),"layers,gpu");
+            DesktopExperiment.begin(dir.toFile(),env,true,true,true,true);
+            expect("0".equals(env.get("XDESX_WM_PIPE")) && "off".equals(env.get("XDESX_GLAMOR_SYNC")));
             expect(DesktopExperiment.acceptsProbe("wm-beta1","1.1.2-beta.1"));
             expect(!DesktopExperiment.acceptsProbe("wm-beta38","1.1.2-beta.1"));
             expect(!DesktopExperiment.acceptsProbe("wm-beta1","1.1.0-beta.4"));

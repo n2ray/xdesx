@@ -438,4 +438,5 @@ int main(void) {
     close(fence[0]);
     close(fence[1]);
     puts("PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget, v2/v3, acquire ownership, invalid rights, trace, direct token");
+    return 0;
 }

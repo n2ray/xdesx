@@ -7,6 +7,8 @@
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #include <android/log.h>
+#include <stdatomic.h>
+#include <jni.h>
 #include <android/native_window_jni.h>
 #include <android/surface_control.h>
 #include "live-gpu.h"
@@ -24,7 +26,7 @@ typedef struct {
     LiveTexture textures[LIVE_SLOTS];
 #endif
     ASurfaceControl *layer;
-    AHardwareBuffer *buffers[LIVE_SLOTS];
+    AHardwareBuffer *buffers[LIVE_CAP_SLOTS];
     uint64_t bytes;
     unsigned z;
     uint32_t proxy;
@@ -53,6 +55,14 @@ typedef struct {
 typedef struct {
     Child pool[CAPACITY];
     bool unified;
+    int slots;
+    bool adaptive, hot, elastic, pair, phase60;
+    uint64_t last_latch;
+    uint64_t arrivals[4];
+    unsigned cursor, probe;
+    uint32_t deferred_seq;
+    uint64_t deferred_apply;
+    Receipt *deferred;
 #ifdef LIVE_GPU
     LiveGpu gpu;
     GpuRing output;
@@ -118,6 +128,45 @@ static uint64_t trace_present(Scene *s, int fd) {
     return 0;
 }
 
+/* Only this thread touches the outstanding receipt. The callback never owns
+ * the Scene. On timeout await_release_counted hands disposal to the callback. */
+static bool drain_pipeline(Scene *s) {
+    Receipt *r=s->deferred;
+    if (!r) return true;
+    s->deferred=NULL;
+    if (!s->deferred_seq) return await_release_counted(r,1200,&s->peak_fences,NULL,NULL);
+    ReceiptTiming timing={.present_fd=-1};
+    bool ok=await_release_counted(r,1200,&s->peak_fences,&timing,NULL);
+    uint32_t saved=s->trace_seq;
+    s->trace_seq=s->deferred_seq;
+    uint64_t shown=trace_present(s,timing.present_fd);
+    __android_log_print(ANDROID_LOG_INFO,"XDesX","live trace: seq=%u apply_ns=%"PRIu64
+        " callback_ns=%"PRIu64" latch_ns=%"PRId64" present_ns=%"PRIu64" ok=%d piped=1",
+        s->trace_seq,s->deferred_apply,timing.callback_ns,timing.latch_ns,shown,ok);
+    s->trace_seq=saved;
+    s->deferred_seq=0;
+    return ok;
+}
+
+/* Submit N, finish N-1 before granting the producer permission to write N+1.
+ * With three slots N+1 last held N-2. The release fence for that image is
+ * on N-1 (or earlier for a less frequently updated window). Never advance
+ * on failure, and drain before geometry, retirement or generation changes. */
+static bool pipeline_content(Scene *s, ASurfaceTransaction *t, unsigned changed) {
+    Receipt *next=new_receipt_for(changed);
+    if (!next) { ASurfaceTransaction_delete(t); return false; }
+    next->trace=s->trace_seq!=0;
+    ASurfaceTransaction_setOnComplete(t,next,completed);
+    uint64_t applied=next->trace ? live_now_ns() : 0;
+    ASurfaceTransaction_apply(t);
+    ASurfaceTransaction_delete(t);
+    bool ok=drain_pipeline(s);
+    s->deferred=next;
+    s->deferred_seq=s->trace_seq;
+    s->deferred_apply=applied;
+    return ok;
+}
+
 static bool wait_for_frame(Scene *s, int fd) {
     for (;;) {
         struct pollfd p[1 + PRESENCE_SLOTS] = {{.fd=fd, .events=POLLIN}};
@@ -129,7 +178,11 @@ static bool wait_for_frame(Scene *s, int fd) {
             p[++n] = (struct pollfd){.fd=s->pending[i].fd, .events=POLLIN};
         }
         int rc;
-        do rc = poll(p, n+1, -1); while (rc < 0 && errno == EINTR);
+        do rc = poll(p, n+1, s->deferred ? 35 : -1); while (rc < 0 && errno == EINTR);
+        if (!rc && s->deferred) {
+            if (!drain_pipeline(s)) return false;
+            continue;
+        }
         if (rc <= 0) return false;
         for (unsigned i=0; i<n; ++i) {
             if (!p[i+1].revents) continue;
@@ -150,19 +203,31 @@ static bool submit_transaction(Scene *s, ASurfaceTransaction *t, unsigned change
                                int *previous_release) {
     Receipt *r = NULL;
     uint64_t apply_ns = 0;
+    bool paced=s->phase60 && changed==1 && s->buffers==1 && !s->geometry && !s->restack && !s->retired;
     if (changed) {
         r = new_receipt_for(changed);
         if (r) {
-            r->trace = s->trace_seq != 0;
+            r->trace = s->trace_seq != 0 || paced;
             ASurfaceTransaction_setOnComplete(t, r, completed);
         }
-        if (s->trace_seq) apply_ns = live_now_ns();
+        if (s->trace_seq || paced) apply_ns = live_now_ns();
+#ifdef __ANDROID__
+        /* Keep a steady 60 Hz source in phase on 120 Hz displays. */
+        if (paced && s->last_latch && apply_ns>s->last_latch) {
+            uint64_t target=s->last_latch+22500000;
+            if (target>apply_ns && target-apply_ns<22000000) {
+                ASurfaceTransaction_setDesiredPresentTime(t,(int64_t)target);
+            }
+        }
+#endif
         ASurfaceTransaction_apply(t);
     }
     ASurfaceTransaction_delete(t);
     ReceiptTiming timing = {.present_fd=-1};
     bool ok = !changed || (r && await_release_counted(r, 1200, &s->peak_fences,
-                                                       s->trace_seq ? &timing : NULL, previous_release));
+                                                       (s->trace_seq || paced) ? &timing : NULL, previous_release));
+    s->last_latch=paced && timing.latch_ns>0 ? (uint64_t)timing.latch_ns : 0;
+    if (!s->trace_seq && timing.present_fd>=0) close(timing.present_fd);
     if (s->trace_seq && changed) {
         uint64_t released = live_now_ns();
         uint64_t shown = trace_present(s,timing.present_fd);
@@ -209,7 +274,7 @@ static bool valid_frame(const Scene *s, const LiveFrame *f) {
             p->x <= -(int)p->width || p->x >= (int)f->width ||
             p->y <= -(int)p->height || p->y >= (int)f->height ||
             (p->flags & ~(LIVE_NEW | LIVE_CONTENT | LIVE_OPAQUE))) return false;
-        bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
+        bytes += (uint64_t)p->width * p->height * 4 * ((f->extra.flags & LIVE_ELASTIC) ? 1 : ((f->extra.flags & LIVE_PIPE) ? 3 : 2));
         if (bytes > LIVE_BYTES) return false;
         for (unsigned j = 0; j < i; ++j)
             if (p->id == f->items[j].id) return false;
@@ -223,18 +288,17 @@ static bool valid_frame(const Scene *s, const LiveFrame *f) {
             if (s->pool[idx].proxy != f->extra.xid[i] && !(p->flags & LIVE_CONTENT)) return false;
             const LiveItem *prev = &s->pool[idx].item;
             if (p->width != prev->width || p->height != prev->height ||
-                p->slot != (prev->slot ^ !!(p->flags & LIVE_CONTENT))) return false;
+                p->slot != ((p->flags & LIVE_CONTENT) ? live_next_slot(prev->slot,s->slots,s->pair) : prev->slot)) return false;
         }
     }
     return content || !(f->extra.flags & LIVE_ACQUIRE);
 }
 
-static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p) {
-    c->item = *p;
+static bool import_buffers(int fd, Child *c, const LiveItem *p, int first, int end) {
     const uint64_t usage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
                            AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                            AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
-    for (int i = 0; i < LIVE_SLOTS; ++i) {
+    for (int i = first; i < end; ++i) {
         AHardwareBuffer **b = &c->buffers[i];
         if (!reply(fd, LIVE_READY) ||
             AHardwareBuffer_recvHandleFromUnixSocket(fd, b) || !*b) return false;
@@ -248,6 +312,12 @@ static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p
         if (bytes > LIVE_BYTES - c->bytes) return false;
         c->bytes += bytes;
     }
+    return true;
+}
+
+static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p, int slots) {
+    c->item = *p;
+    if (!import_buffers(fd,c,p,0,slots)) return false;
     if (!win) return true; /* GPU inputs need no individual SurfaceControls. */
     char name[48];
     snprintf(name, sizeof(name), "xdesx window %u", p->id);
@@ -268,7 +338,7 @@ static void detach(ASurfaceTransaction *t, Child *c) {
 static void dispose(Child *c) {
     if (c->proxy) revoke_direct(c->layer);
     if (c->layer) ASurfaceControl_release(c->layer);
-    for (int i = 0; i < LIVE_SLOTS; ++i)
+    for (int i = 0; i < LIVE_CAP_SLOTS; ++i)
         if (c->buffers[i]) AHardwareBuffer_release(c->buffers[i]);
     *c = (Child){0};
 }
@@ -441,9 +511,66 @@ static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const uns
 }
 #endif
 
+/* Four intervals smooth the alternating 8/16 ms serial cadence. Hysteresis
+ * avoids toggling at the crossover. Do not retain burst state across idle. */
+static bool fast_arrivals(Scene *s, uint64_t now) {
+    uint64_t last=s->arrivals[(s->cursor+3)%4];
+    /* Serial backpressure may alias a fast source to exactly 60 Hz. Sample
+     * the first four continuous gaps without that feedback, then classify.
+     * An isolated update itself still drains synchronously. */
+    if (!last || now-last>32000000) {
+        s->probe=4;
+        memset(s->arrivals,0,sizeof(s->arrivals));
+        s->hot=false;
+    }
+    uint64_t old=s->arrivals[s->cursor];
+    s->arrivals[s->cursor]=now;
+    s->cursor=(s->cursor+1)%4;
+    if (last && now-last<=32000000 && s->probe) {
+        --s->probe;
+        if (!old) return true;
+    }
+    if (old) {
+        if (now-old<55000000) s->hot=true;
+        if (now-old>60000000) s->hot=false;
+    }
+    return s->hot;
+}
+
 static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, int acquire) {
     unsigned order[CAPACITY] = {0};
+    int slots=(f->extra.flags & LIVE_PIPE) ? 3 : 2;
+    bool adaptive=!!(f->extra.flags & LIVE_ADAPT);
+    if (adaptive && slots!=3) return false;
+    if (s->slots && (slots!=s->slots || adaptive!=s->adaptive)) return false;
+    bool elastic=!!(f->extra.flags & LIVE_ELASTIC);
+    if (elastic && !adaptive) return false;
+    if (s->slots && s->elastic!=elastic) return false;
+    s->elastic=elastic;
+    s->adaptive=adaptive;
+    if (slots==3 && (s->unified || (f->extra.flags & (LIVE_TRACE|LIVE_DIRECT|LIVE_MOTION)))) return false;
+    s->slots=slots;
     if (!valid_frame(s, f)) return false;
+    uint64_t now=adaptive ? live_now_ns() : 0;
+    bool hot=!adaptive || fast_arrivals(s,now);
+    /* A 2->3 transition must finish synchronously: the following triple
+     * rotation may revisit the previous slot just replaced by this frame. */
+    bool was_pair=s->pair;
+    uint64_t oldest=s->arrivals[s->cursor];
+    s->phase60=elastic && !hot && oldest && now-oldest>=45000000 && now-oldest<=56000000;
+    bool content_only=slots==3 && hot && !was_pair && f->count==s->layers;
+    unsigned dirty=0;
+    for (unsigned i=0; content_only && i<f->count; ++i) {
+        const LiveItem *p=&f->items[i];
+        int idx=find(s,p->id);
+        if (idx<0) {content_only=false;break;}
+        const Child *c=&s->pool[idx];
+        if ((p->flags & LIVE_NEW) || (elastic && !c->buffers[p->slot]) || c->z!=i+1 || c->item.x!=p->x ||
+            c->item.y!=p->y || c->opaque!=!!(p->flags & LIVE_OPAQUE)) content_only=false;
+        if (p->flags & LIVE_CONTENT) ++dirty;
+    }
+    content_only=content_only && (adaptive ? dirty>0 : dirty==1);
+    if (!content_only && !drain_pipeline(s)) return false;
     if (s->unified && (!f->count || (f->extra.flags & (LIVE_DIRECT | LIVE_MOTION)) ||
         f->items[0].x || f->items[0].y || f->items[0].width != f->width ||
         f->items[0].height != f->height)) return false;
@@ -459,9 +586,14 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
         int idx = find(s, p->flags & LIVE_NEW ? 0 : p->id);
         if (idx < 0) return false;
         if (p->flags & LIVE_NEW) {
-            if (!import_child(s->unified ? NULL : win, fd, &s->pool[idx], p)) return false;
+            if (!import_child(s->unified ? NULL : win, fd, &s->pool[idx], p, elastic ? 1 : s->slots)) return false;
             resident += s->pool[idx].bytes;
             ++s->imports;
+        } else if (elastic && !s->pool[idx].buffers[p->slot]) {
+            if (!(p->flags & LIVE_CONTENT)) return false;
+            uint64_t before=s->pool[idx].bytes;
+            if (!import_buffers(fd,&s->pool[idx],p,p->slot,p->slot+1)) return false;
+            resident+=s->pool[idx].bytes-before;
         }
         active += s->pool[idx].bytes;
         if (active > LIVE_BYTES) return false;
@@ -522,6 +654,7 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
                 return false;
             }
             ASurfaceTransaction_setBuffer(t, c->layer, c->buffers[p->slot], copy);
+
             ++s->copies;
             ++s->buffers;
         }
@@ -530,7 +663,13 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
         ++changed;
     }
     if (changed > s->peak_pending) s->peak_pending = changed;
-    if (!submit(s, t, changed)) return false;
+    if (content_only && changed==dirty) {
+        s->last_latch=0;
+        if (!pipeline_content(s,t,changed)) return false;
+    } else {
+        if (!drain_pipeline(s)) { ASurfaceTransaction_delete(t); return false; }
+        if (!submit(s,t,changed)) return false;
+    }
     if (f->extra.flags & LIVE_DIRECT) {
         for (int i=0; i<CAPACITY; ++i) {
             Child *c=&s->pool[i];
@@ -541,8 +680,22 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
     }
     for (int i = 0; i < CAPACITY; ++i)
         if (!order[i] && s->pool[i].layer) dispose(&s->pool[i]);
+    s->pair=elastic && !hot;
+    if (s->pair) {
+        for (int i=0;i<CAPACITY;i++) {
+            Child *c=&s->pool[i];
+            int drop=c->item.slot==2 ? 1 : 2;
+            if (!order[i] || !c->buffers[drop]) continue;
+            AHardwareBuffer_Desc d;
+            AHardwareBuffer_describe(c->buffers[drop],&d);
+            uint64_t b=(uint64_t)d.stride*d.height*4;
+            c->bytes-=b; active-=b;
+            AHardwareBuffer_release(c->buffers[drop]);
+            c->buffers[drop]=NULL;
+        }
+    }
     ++s->frames;
-    return reply(fd, LIVE_DONE);
+    return reply(fd, s->pair ? LIVE_PAIR : (s->slots==3 ? LIVE_CREDIT : LIVE_DONE));
 }
 
 static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height,
@@ -587,6 +740,7 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
 done:
     if (unified && !ok) __android_log_print(ANDROID_LOG_WARN,"XDesX",
         "Unified GPU fallback after %u frames",s.frames);
+    if (!drain_pipeline(&s)) ok=false;
     clear_scene(&s);
     __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates"
                         ", peak-layers=%u peak-resident-bytes=%llu peak-transaction-layers=%u peak-fences=%zu",

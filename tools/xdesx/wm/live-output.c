@@ -30,7 +30,7 @@ typedef struct {
 typedef struct {
     uint32_t id, width, height, slot, proxy;
     uint64_t version, title_version, bytes;
-    Target targets[LIVE_SLOTS];
+    Target targets[LIVE_CAP_SLOTS];
 } Pool;
 
 struct LiveOutput {
@@ -41,12 +41,14 @@ struct LiveOutput {
     unsigned peak_layers;
     bool limited;
     /* Publishing LIVE_PENDING transfers read access to the IPC thread.
-     * Publishing LIVE_PRESENTED returns ownership to the WM after release. */
+     * Publishing LIVE_PRESENTED permits only the next cyclic slot. */
     LiveFrame frame;
-    AHardwareBuffer *handles[LIVE_MAX][LIVE_SLOTS];
+    AHardwareBuffer *handles[LIVE_MAX][LIVE_CAP_SLOTS];
     int fence;
     int socket, extended_socket, request, completion;
     bool v3, async, trace, direct, motion;
+    int slots;
+    bool adaptive, elastic, pair;
     uint32_t trace_id;
     uint64_t start_ns, prep_ns, dri3_ns;
     _Atomic enum LiveState state;
@@ -67,7 +69,7 @@ static void drain_fd(int fd) {
 static void unref(LiveOutput *out) {
     if (atomic_fetch_sub(&out->refs,1) != 1) return;
     for (int i=0; i<LIVE_MAX; ++i)
-        for (int slot=0; slot<LIVE_SLOTS; ++slot) {
+        for (int slot=0; slot<LIVE_CAP_SLOTS; ++slot) {
             AHardwareBuffer *b = out->pools[i].targets[slot].buffer;
             if (b) AHardwareBuffer_release(b);
         }
@@ -108,12 +110,22 @@ static bool transmit(LiveOutput *out, int fd) {
     }
     if (!live_write_frame(fd,frame,out->v3,forward ? fence : -1)) goto done;
     for (unsigned i=0; i<frame->count; ++i) {
+        if (out->elastic) {
+            AHardwareBuffer *b=out->handles[i][frame->items[i].slot];
+            if (b && (!expect(fd,LIVE_READY) || AHardwareBuffer_sendHandleToUnixSocket(b,fd))) goto done;
+            continue;
+        }
         if (!(frame->items[i].flags & LIVE_NEW)) continue;
-        for (int slot=0; slot<LIVE_SLOTS; ++slot)
+        for (int slot=0; slot<out->slots; ++slot)
             if (!expect(fd,LIVE_READY) ||
                 AHardwareBuffer_sendHandleToUnixSocket(out->handles[i][slot],fd)) goto done;
     }
-    ok = expect(fd,LIVE_DONE);
+    if (out->elastic) {
+        uint8_t ack;
+        if (recv(fd,&ack,1,0)!=1 || (ack!=LIVE_CREDIT && ack!=LIVE_PAIR)) goto done;
+        out->pair=ack==LIVE_PAIR;
+        ok=true;
+    } else ok = expect(fd,out->slots == 3 ? LIVE_CREDIT : LIVE_DONE);
 done:
     if (fence >= 0) close(fence);
     if (trace) {
@@ -138,10 +150,13 @@ static void *present(void *arg) {
      * cancel either negotiation without shutting down an unrelated fd. */
     out->v3 = out->extended_socket >= 0 && ahb_connect(out->extended_socket,LIVE_REQUEST_V3,LIVE_READY);
     int fd = out->v3 ? out->extended_socket : out->socket;
+    out->slots = out->v3 && out->async && !out->direct && !out->motion && !out->trace &&
+                 getenv("XDESX_WM_PIPE") && !strcmp(getenv("XDESX_WM_PIPE"),"1") ? 3 : 2;
+    out->elastic = out->elastic && out->adaptive && out->slots==3;
     if (!out->v3 && (atomic_load(&out->state) != LIVE_CONNECTING ||
                      !ahb_connect(fd,LIVE_REQUEST,LIVE_READY))) goto end;
-    fprintf(stderr,"xdesx-wm live: protocol=%d async=%d trace=%d direct=%d motion=%d\n",
-            out->v3?3:2,out->v3 && out->async,out->trace,out->v3 && out->direct,out->v3 && out->motion);
+    fprintf(stderr,"xdesx-wm live: protocol=%d async=%d trace=%d direct=%d motion=%d slots=%d elastic=%d\n",
+            out->v3?3:2,out->v3 && out->async,out->trace,out->v3 && out->direct,out->v3 && out->motion,out->slots,out->elastic);
     struct pollfd waits[] = {
         {.fd=out->request,.events=POLLIN}, {.fd=fd,.events=POLLIN}
     };
@@ -180,6 +195,8 @@ LiveOutput *live_open(Display *d) {
     out->request = eventfd(0,EFD_CLOEXEC | EFD_NONBLOCK);
     out->completion = eventfd(0,EFD_CLOEXEC | EFD_NONBLOCK);
     out->socket = socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0);
+    out->elastic = enabled("XDESX_WM_ELASTIC");
+    out->adaptive = enabled("XDESX_WM_ADAPT");
     out->async = enabled("XDESX_WM_ASYNC");
     out->trace = enabled("XDESX_WM_TRACE");
     if (out->trace) {
@@ -226,7 +243,7 @@ static int descriptor_count(void) {
 }
 
 static void drop_pictures(Display *d, Pool *pool) {
-    for (int j=0; j<LIVE_SLOTS; ++j) {
+    for (int j=0; j<LIVE_CAP_SLOTS; ++j) {
         Target *t = &pool->targets[j];
         if (t->picture) XRenderFreePicture(d,t->picture);
         if (t->pixmap) XFreePixmap(d,t->pixmap);
@@ -257,10 +274,26 @@ static void retire_missing(LiveOutput *out, const LiveFrame *next) {
         while (j < next->count && next->items[j].id != p->id) ++j;
         if (j != next->count) continue;
         drop_pictures(out->d,p);
-        for (int k=0; k<LIVE_SLOTS; ++k) AHardwareBuffer_release(p->targets[k].buffer);
+        for (int k=0; k<out->slots; ++k) if (p->targets[k].buffer) AHardwareBuffer_release(p->targets[k].buffer);
         out->bytes -= p->bytes;
         *p = (Pool){0};
     }
+}
+
+/* Called by the X owner only, after the IPC thread publishes a serial
+ * receipt. A displayed third image remains pinned until it is replaced. */
+static void trim_third(LiveOutput *out, Pool *p) {
+    Target *t=&p->targets[p->slot==2 ? 1 : 2];
+    if (!t->buffer) return;
+    AHardwareBuffer_Desc d;
+    AHardwareBuffer_describe(t->buffer,&d);
+    uint64_t bytes=(uint64_t)d.stride*d.height*4;
+    XRenderFreePicture(out->d,t->picture);
+    XFreePixmap(out->d,t->pixmap);
+    AHardwareBuffer_release(t->buffer);
+    *t=(Target){0};
+    out->bytes-=bytes;
+    p->bytes-=bytes;
 }
 
 static bool allocate(LiveOutput *out, Pool *p, const LiveItem *item) {
@@ -273,7 +306,9 @@ static bool allocate(LiveOutput *out, Pool *p, const LiveItem *item) {
     p->id = item->id;
     p->width = desc.width;
     p->height = desc.height;
-    for (int i=0; i<LIVE_SLOTS; ++i) {
+    int first=out->elastic ? (int)p->slot : 0;
+    int end=out->elastic ? first+1 : out->slots;
+    for (int i=first; i<end; ++i) {
         Target *t = &p->targets[i];
         if (AHardwareBuffer_allocate(&desc,&t->buffer)) {
             out->limited = true;
@@ -313,6 +348,13 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
     }
     if (out->v3 && out->direct) next.extra.flags |= LIVE_DIRECT;
     if (out->v3 && out->motion) next.extra.flags |= LIVE_MOTION;
+    if (out->slots==3) next.extra.flags |= LIVE_PIPE | (out->adaptive ? LIVE_ADAPT : 0);
+    if (out->elastic) {
+        next.extra.flags |= LIVE_ELASTIC;
+        memset(out->handles,0,sizeof(out->handles));
+        if (out->pair)
+            for (int k=0;k<LIVE_MAX;k++) trim_third(out,&out->pools[k]);
+    }
     unsigned packed=0;
     const LiveSource *visible[LIVE_MAX];
     uint64_t required = 0;
@@ -323,7 +365,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         if (s->x >= width || s->y >= height || s->x <= -s->width || s->y <= -s->height) continue;
         for (unsigned j=0; j<next.count; ++j)
             if (s->id == next.items[j].id) return false;
-        required += (uint64_t)s->width * s->height * 4 * LIVE_SLOTS;
+        required += (uint64_t)s->width * s->height * 4 * (out->elastic ? 1 : out->slots);
         if (required > LIVE_BYTES) return false;
         if (s->title.height) ++packed;
         visible[next.count] = s;
@@ -354,20 +396,25 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             p = empty;
             if (!p || !allocate(out,p,item)) return false;
             item->flags |= LIVE_NEW | LIVE_CONTENT;
-            for (int k=0; k<LIVE_SLOTS; ++k) out->handles[i][k] = p->targets[k].buffer;
+            for (int k=0; k<out->slots; ++k) out->handles[i][k] = p->targets[k].buffer;
         } else if (p->width != item->width || p->height != item->height) {
             return false; /* resize must have a fresh generation */
         } else if (p->version != s->version || p->title_version != s->title.version || p->proxy != next.extra.xid[i]) {
             /* Even without damage, changing the owner of the content must
              * replace the previous direct buffer, never just reposition it. */
-            p->slot ^= 1;
+            p->slot = live_next_slot(p->slot,out->slots,out->pair);
             item->flags |= LIVE_CONTENT;
         }
         item->slot = p->slot;
         if (item->flags & LIVE_CONTENT) {
             Target *t = &p->targets[p->slot];
+            bool added=out->elastic && !t->buffer;
+            if (added) {
+                if (!allocate(out,p,item)) return false;
+                out->handles[i][p->slot]=t->buffer;
+            }
             bool sample=trace && out->copies%16==0;
-            bool fresh=(item->flags & LIVE_NEW) || p->proxy != next.extra.xid[i];
+            bool fresh=added || (item->flags & LIVE_NEW) || p->proxy != next.extra.xid[i];
             LiveCopy copy=live_update_slot(out->d,t->picture,s,p->slot,fresh,sample,&t->stored);
             p->title_version=s->title.version;
             p->proxy=next.extra.xid[i];

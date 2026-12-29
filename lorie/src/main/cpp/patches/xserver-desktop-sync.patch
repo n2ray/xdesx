@@ -1,0 +1,82 @@
+--- a/glamor/glamor_copy.c
++++ b/glamor/glamor_copy.c
+@@ -374,6 +374,47 @@
+     BoxRec bounds = glamor_no_rendering_bounds();
+
+     glamor_make_current(glamor_priv);
++
++    /* Strictly limited to ordinary, identical full-plane colour formats.
++     * Do not sample the just-rendered input in a shader. Self copies still
++     * need the two disjoint passes in glamor_copy_fbo_fbo_temp(). */
++    if (xdesxBlit && nbox>0 && !bitplane && src_pixmap!=dst_pixmap &&
++        src->depth==24 && dst->depth==24 && (!gc || (gc->alu==GXcopy &&
++        (gc->planemask&0xffffff)==0xffffff)) &&
++        !glamor_pixmap_priv_is_large(src_priv) && !glamor_pixmap_priv_is_large(dst_priv) &&
++        src_priv->type==GLAMOR_TEXTURE_ONLY && dst_priv->type==GLAMOR_TEXTURE_ONLY &&
++        src_priv->fbo && dst_priv->fbo && src_priv->fbo->fb && dst_priv->fbo->fb &&
++        src_priv->fbo->fb!=dst_priv->fbo->fb && src_priv->fbo->tex!=dst_priv->fbo->tex &&
++        epoxy_gl_version()>=30) {
++        glamor_get_drawable_deltas(src,src_pixmap,&src_off_x,&src_off_y);
++        glamor_get_drawable_deltas(dst,dst_pixmap,&dst_off_x,&dst_off_y);
++        GLint rd,wr;
++        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&rd);
++        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&wr);
++        GLboolean clipped=glIsEnabled(GL_SCISSOR_TEST);
++        if(clipped)glDisable(GL_SCISSOR_TEST);
++        glBindFramebuffer(GL_READ_FRAMEBUFFER,src_priv->fbo->fb);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dst_priv->fbo->fb);
++        if(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE ||
++           glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
++            glBindFramebuffer(GL_READ_FRAMEBUFFER,rd);
++            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,wr);
++            if(clipped)glEnable(GL_SCISSOR_TEST);
++            goto regular_copy;
++        }
++        for(int i=0;i<nbox;i++){
++            int sx=box[i].x1+src_off_x+dx,sy=box[i].y1+src_off_y+dy;
++            int x=box[i].x1+dst_off_x,y=box[i].y1+dst_off_y;
++            int w=box[i].x2-box[i].x1,h=box[i].y2-box[i].y1;
++            glBlitFramebuffer(sx,sy,sx+w,sy+h,x,y,x+w,y+h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
++        }
++        dst_priv->fbo->tod_scritta=tod_generazione;
++        glBindFramebuffer(GL_READ_FRAMEBUFFER,rd);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,wr);
++        if(clipped)glEnable(GL_SCISSOR_TEST);
++        return TRUE;
++    }
++regular_copy: ;
+
+     if (gc && !glamor_set_planemask(gc->depth, gc->planemask))
+         goto bail_ctx;
+@@ -643,7 +684,7 @@
+     if (nbox == 0)
+         return FALSE;
+
+-    if (!glamor_priv->has_nv_texture_barrier)
++    if (xdesxBlit || !glamor_priv->has_nv_texture_barrier)
+         return TRUE;
+
+     if (!glamor_priv->has_mesa_tile_raster_order) {
+--- a/glamor/glamor_pixmap.c
++++ b/glamor/glamor_pixmap.c
+@@ -93,7 +93,8 @@
+     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &vecchio);
+     if (fbo->fb) {
+         glBindFramebuffer(GL_FRAMEBUFFER, fbo->fb);
+-        glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px);
++        if (!xdesxIdleFence())
++            glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &px);
+     } else
+         glFinish();
+     glBindFramebuffer(GL_FRAMEBUFFER, vecchio);
+--- a/glamor/glamor_priv.h
++++ b/glamor/glamor_priv.h
+@@ -518,6 +518,8 @@
+
+ /* tod: vedi glamor_pixmap.c */
+ extern unsigned tod_generazione;
++extern Bool xdesxBlit;
++Bool xdesxIdleFence(void);
+ void tod_prima_di_leggere(glamor_pixmap_fbo *fbo);
+
+ static inline glamor_pixmap_fbo *

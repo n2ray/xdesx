@@ -44,6 +44,12 @@
     <string name="xu_output_handoff_failed">桌面无法在这块外屏上打开，可继续在手机上使用。</string>
     <string name="xu_output_mirror_only">这块外屏目前只镜像手机，桌面无法在上面打开。请在系统设置里把它改成“扩展”或桌面模式，xdesx 会自动把桌面移过去。</string>
     <string name="xu_phone_landscape_trackpad">横屏触摸板模式</string>
+    <string name="xu_desktop_graphics">桌面图形</string>
+    <string name="xu_desktop_fast">高刷新率</string>
+    <string name="xu_desktop_copy">加速窗口复制</string>
+    <string name="xu_desktop_idle">降低首次按键延迟</string>
+    <string name="xu_desktop_sparse">允许偶发的后台重绘</string>
+    <string name="xu_desktop_graphics_note">下次在 120 Hz 主屏上启动桌面时生效。窗口复制和按键优化仅在验证过的显卡驱动上启用。关闭高刷新率即可恢复兼容模式。</string>
     <string name="xu_leave_fullscreen_on_screen_change">切换屏幕时退出全屏</string>
     <string name="xu_window_input_unavailable">无法将键鼠直通到这个窗口。</string>
     <string name="xu_removable_drive">移动存储设备</string>

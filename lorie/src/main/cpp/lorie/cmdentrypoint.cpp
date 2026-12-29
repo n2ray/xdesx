@@ -18,6 +18,7 @@
 #include <cerrno>
 #include <atomic>
 extern "C" {
+void xdesxDesktopKeyDown(void);
 #include <globals.h>
 #define class lorie_reserved_class
 #define public lorie_reserved_public
@@ -544,6 +545,7 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                     // This must be done only on X server thread (touches XKB state directly).
                     uintptr_t payload = (uintptr_t) closure;
                     if (payload & 1) {
+                        if ((payload >> 1) & 1) xdesxDesktopKeyDown();
                         uintptr_t keycode = payload >> 2;
                         if (keycode > 255) {
                             for (size_t i = 0; i < lorieExtendedKeysCount; i++)

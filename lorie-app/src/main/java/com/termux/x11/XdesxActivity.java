@@ -1817,7 +1817,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
      */
     private void openDesktop() {
         runtime=XdesxRuntime.get(this,this::error);
-        runtime.start(notifications,widgets,
+        // The 60 Hz pacing target was calibrated on a 120 Hz primary display.
+        Display display=getDisplay();
+        float hz=display==null ? 0 : LorieView.fastestRate(display);
+        boolean primary=display!=null && display.getDisplayId()==Display.DEFAULT_DISPLAY &&
+                external<=0 && hz>=119 && hz<=121;
+        runtime.start(primary,notifications,widgets,
             (key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)),
             (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply)));
         widgets.requestConnection();

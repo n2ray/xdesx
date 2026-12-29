@@ -23,6 +23,8 @@ cc=${CC:-cc}
 "$tmp/test-surface"
 "$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-live-scene.c -o "$tmp/test-live-scene"
 "$tmp/test-live-scene"
+"$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-live-pipeline.c -o "$tmp/test-live-pipeline"
+"$tmp/test-live-pipeline"
 "$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-direct-window.c -o "$tmp/test-direct-window"
 "$tmp/test-direct-window"
 if [ -x /opt/X11/bin/Xvfb ]; then

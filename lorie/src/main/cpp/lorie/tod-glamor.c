@@ -61,6 +61,43 @@ static uint64_t todAdesso(clockid_t c) {
     clock_gettime(c, &t);
     return (uint64_t) t.tv_sec * 1000000000ull + t.tv_nsec;
 }
+#include "xdesx-idle.h"
+
+static XdesxIdle desktopIdle;
+static Bool desktopKeys, desktopSparse;
+Bool xdesxBlit;
+
+void xdesxDesktopKeyDown(void);
+void xdesxDesktopKeyDown(void) {
+    if (desktopKeys)
+        xdesxKeyDown(&desktopIdle, todAdesso(CLOCK_MONOTONIC), desktopSparse);
+}
+
+Bool xdesxIdleFence(void) {
+    if (!desktopIdle.armed || !xdesxTakeIdle(&desktopIdle, todAdesso(CLOCK_MONOTONIC)))
+        return FALSE;
+    GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence)
+        return FALSE;
+    glFlush();
+    glWaitSync(fence, 0, GL_TIMEOUT_IGNORED);
+    glDeleteSync(fence);
+    return TRUE;
+}
+
+static void configureDesktopSync(void) {
+    const char *renderer = (const char *)glGetString(GL_RENDERER);
+    const char *version = (const char *)glGetString(GL_VERSION);
+    const char *mode = getenv("XDESX_GLAMOR_SYNC");
+    Bool supported = renderer && !strcmp(renderer, "Adreno (TM) 830") &&
+                     version && strstr(version, "V@0800.75.1 ") && epoxy_gl_version() >= 30;
+    desktopIdle = (XdesxIdle){0};
+    desktopSparse = supported && mode && !strcmp(mode, "sparse");
+    desktopKeys = desktopSparse || (supported && mode && !strcmp(mode, "idle"));
+    xdesxBlit = desktopKeys || (supported && mode && !strcmp(mode, "copy"));
+    log(INFO, "xdesx: blit=%d idle-fence=%d sparse=%d", xdesxBlit, desktopKeys, desktopSparse);
+}
+
 // Keep profiling clocks off the normal Present path. The GPU timeout still uses todAdesso directly.
 static uint64_t todInizioPasso(clockid_t clock) {
     return todMisuraAttiva ? todAdesso(clock) : 0;
@@ -604,6 +641,7 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
     }
     fds[0] = fd;
     strides[0] = offsets[0] = 0;
+    if (desktopKeys) xdesxExported(&desktopIdle, todAdesso(CLOCK_MONOTONIC));
     *modifier = 0x58443346ULL;
     return 1;
 }
@@ -1087,6 +1125,7 @@ Bool todGlamorPrepara(ScreenPtr screen) {
         log(ERROR, "tod-glamor: la vetrina AHardwareBuffer non funziona su questo dispositivo");
         return FALSE;
     }
+    configureDesktopSync();
     if (!glamor_init(screen, GLAMOR_USE_EGL_SCREEN)) {
         log(ERROR, "tod-glamor: glamor_init non riuscito (estensioni in logcat: %s)",
             (const char *) glGetString(GL_EXTENSIONS));

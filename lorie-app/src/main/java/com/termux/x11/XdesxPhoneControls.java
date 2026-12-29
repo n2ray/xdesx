@@ -552,6 +552,19 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),RowKind.PAGE,() -> show(Page.TIMEOUT));
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
+            section(body,R.string.xu_desktop_graphics);
+            android.content.SharedPreferences graphics=host.getSharedPreferences(
+                    DesktopExperiment.GRAPHICS,android.content.Context.MODE_PRIVATE);
+            graphicsSwitch(body,graphics,DesktopExperiment.FAST,R.string.xu_desktop_fast);
+            if (graphics.getBoolean(DesktopExperiment.FAST,true)) {
+                graphicsSwitch(body,graphics,DesktopExperiment.COPY,R.string.xu_desktop_copy);
+                if (graphics.getBoolean(DesktopExperiment.COPY,true)) {
+                    graphicsSwitch(body,graphics,DesktopExperiment.IDLE,R.string.xu_desktop_idle);
+                    if (graphics.getBoolean(DesktopExperiment.IDLE,true))
+                        graphicsSwitch(body,graphics,DesktopExperiment.SPARSE,R.string.xu_desktop_sparse);
+                }
+            }
+            note(body,text(R.string.xu_desktop_graphics_note));
             if (screen.isEmpty()) note(body,text(R.string.xu_screen_trouble_none));
             else {
                 section(body,R.string.xu_screen_trouble);
@@ -1059,6 +1072,14 @@ final class XdesxPhoneControls {
             return true;
         },ended);
         actions.typingChanged();
+    }
+
+    private void graphicsSwitch(LinearLayout body,android.content.SharedPreferences prefs,
+                                String key,int label) {
+        switchRow(body,label,0,prefs.getBoolean(key,true),on -> {
+            prefs.edit().putBoolean(key,on).apply();
+            renderSheet();
+        });
     }
 
     private void switchRow(LinearLayout body, int title, int image, boolean checked,
