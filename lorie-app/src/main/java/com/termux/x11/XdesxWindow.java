@@ -232,6 +232,9 @@ final class XdesxWindow {
         int marker=c.indexOf('#');
         component=marker<0?c:c.substring(0,marker);
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
+        // Move the Mac task before login. Reuse the native fullscreen path and
+        // its fallback to the X proxy if the target display cannot take it.
+        if (mac() && com.termux.x11.screenshare.MacPerformance.read(context).direct) hdmiFirst=true;
     }
     Runnable onStarted;
     private void started(){
@@ -418,7 +421,19 @@ final class XdesxWindow {
         try {
             if (display<0) {
                 Log.i("Xdesx",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
-                display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),0); // the default rate: at a requested one HyperOS delivered ~12 fps of 60
+                // Keep default composition unless explicitly testing a Mac window.
+                // Some HyperOS builds delivered only ~12 fps at a requested 60.
+                boolean request=mac() && Build.VERSION.SDK_INT>=34 &&
+                        com.termux.x11.screenshare.MacPerformance.read(context).window;
+                String name=AppDisplay.WINDOW_PREFIX+component;
+                if (request) {
+                    try {
+                        display=injector.createVirtualDisplay(name,w,h,dpi,next.getSurface(),120);
+                    } catch (IllegalStateException | IllegalArgumentException unsupported) {
+                        Log.w("Xdesx","Mac window rate rejected, using system default");
+                    }
+                }
+                if (display<0) display=injector.createVirtualDisplay(name,w,h,dpi,next.getSurface(),0);
                 stage("display-ready");
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();

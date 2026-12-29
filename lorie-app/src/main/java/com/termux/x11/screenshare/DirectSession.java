@@ -58,6 +58,8 @@ final class DirectSession implements Closeable {
         byte[] event=ByteBuffer.allocate(16).put((byte)255).put((byte)(down?1:0)).putInt(sym).array();
         encrypted(cat(b(16,0),pointerCipher.doFinal(event)));
     }
+    final MacRateTrial rate=new MacRateTrial();
+
     byte[] displayConfig()throws Exception {
         // One virtual display with one mode. DisplayInfo starts at byte 12 (mprobe.py build_display_config): its
         // largest size at 0x8A/0x8E, the panel's millimetres at 0x82/0x86, the mode count at 0x9A; a mode is the
@@ -70,6 +72,7 @@ final class DirectSession implements Closeable {
         double area=344.0*194.0, ratio=(double)width/height;
         buf.putFloat(12+0x82,(float)Math.sqrt(area*ratio));buf.putFloat(12+0x86,(float)Math.sqrt(area/ratio));
         buf.position(12+156);buf.putInt(width).putInt(height).putInt(pointsW).putInt(pointsH);
+        rate.mode(buf);
         return d;
     }
     DirectSession(android.content.Context context,String h,int w,int sizeY,int dw,int dh,boolean dynamic)throws Exception {
@@ -236,6 +239,7 @@ final class DirectSession implements Closeable {
         if (receiver == null) return;
         receiver.suspended = false;
         receiver.wantKeyframe = true;
+        if (clock.lowDelay) receiver.requestRefresh();
         requestFullUpdate();
     }
 

@@ -57,4 +57,10 @@
     <string name="xu_removable_drive">移动存储设备</string>
     <string name="xu_authorized">已授权</string>
     <string name="xu_screen_trouble_none">桌面运行时，这里会有显示恢复选项。</string>
+    <string name="xu_mac_experiments">Mac 屏幕共享实验</string>
+    <string name="xu_mac_delay">自适应音频与低延迟输入</string>
+    <string name="xu_mac_direct">直接以原生全屏打开 Mac</string>
+    <string name="xu_mac_window_rate">请求 120 Hz 安卓窗口</string>
+    <string name="xu_mac_source_rate">向 Mac 请求 120 Hz 虚拟屏</string>
+    <string name="xu_mac_experiments_note">重新连接后生效。Mac 可能仍只发送 60 FPS。如有卡顿，请关闭两项刷新率请求。</string>
 </resources>

@@ -121,6 +121,13 @@ final class MediaClock {
     private long previousImageNtp, previousDueNs;
     private int previousSource;
     volatile long lastVideoWaitMs, lastSubmitAgeMs;
+    private volatile long interactiveNs;
+    volatile boolean lowDelay;
+
+    void interact(long now) {
+        if (lowDelay) interactiveNs=now;
+    }
+
     private boolean pressed;
     private int pointerX, pointerY;
     private volatile long lastDragNs;
@@ -138,6 +145,14 @@ final class MediaClock {
     // catch up without skipping reference frames. Grow the sync budget by 1 ms
     // per 5 ms of new video after motion stops instead of freezing for the whole lead.
     long videoDeadline(long firstPacketNs, long dueNs) {
+        if (lowDelay) {
+            // Reserve 8 ms for local decode/composition. Allow at most another
+            // 4 ms while interacting, then restore sync over 200 ms.
+            long input=interactiveNs;
+            long age=input==0 ? Long.MAX_VALUE : firstPacketNs-input;
+            long bonus=age>=500_000_000L ? 0 : Math.min(4_000_000L,(500_000_000L-age)/50);
+            dueNs=Math.max(firstPacketNs,dueNs-8_000_000L-bonus);
+        }
         long drag = lastDragNs;
         if (drag == 0) return dueNs;
         long elapsed = firstPacketNs - drag - DRAG_GRACE_NS;

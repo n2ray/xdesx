@@ -154,6 +154,8 @@ final class AudioReceiver {
                             .setChannelMask(mask).setEncoding(pcm).build())
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
+            MacAudioBuffer buffer=clock.lowDelay ? new MacAudioBuffer() : null;
+            if (buffer!=null) buffer.apply(track);
             AudioRoute route = AudioRoute.forScreenSharing(context);
             AudioRoute.Playback playback = route.playback(track);
             boolean playing = false, forwarding = false;
@@ -293,7 +295,11 @@ final class AudioReceiver {
                         if (hasSound) quietSince = 0;
                         else if (quietSince == 0) quietSince = quietNow;
                         if (quietSince != 0 && quietNow - quietSince >= 1000) {
-                            if (playing) { track.pause(); track.flush(); playing = false; written = lastFeedNs = 0; }
+                            if (playing) {
+                                track.pause(); track.flush(); playing = false; written = lastFeedNs = 0;
+                                if (buffer!=null && buffer.observe(track.getUnderrunCount(),quietNow,true))
+                                    buffer.apply(track);
+                            }
                             continue;
                         }
                         long now = System.nanoTime();
@@ -314,7 +320,7 @@ final class AudioReceiver {
                             int n = track.write(out, out.remaining(), AudioTrack.WRITE_BLOCKING);
                             if (n <= 0) throw new IOException("AudioTrack write " + n);
                             written += n;
-                            if (!playing && written / BYTES_PER_FRAME >= PRIME_FRAMES) {
+                            if (!playing && written / BYTES_PER_FRAME >= (buffer==null ? PRIME_FRAMES : buffer.primeFrames())) {
                                 track.play();
                                 playing = true;
                             }
@@ -332,6 +338,8 @@ final class AudioReceiver {
                 }
                 long now = SystemClock.elapsedRealtime();
                 if (now >= nextRoute) {
+                    if (buffer!=null && buffer.observe(track.getUnderrunCount(),now,false))
+                        buffer.apply(track);
                     playback.check(track, track.getRoutedDevice());
                     nextRoute = now + 500;
                 }

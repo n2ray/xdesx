@@ -58,4 +58,10 @@
     <string name="xu_removable_drive">Removable drive</string>
     <string name="xu_authorized">Authorized</string>
     <string name="xu_screen_trouble_none">Recovery options appear here while a desktop is running.</string>
+    <string name="xu_mac_experiments">Mac screen sharing experiments</string>
+    <string name="xu_mac_delay">Adaptive audio and low-latency input</string>
+    <string name="xu_mac_direct">Open Mac directly in fullscreen</string>
+    <string name="xu_mac_window_rate">Request a 120 Hz Android window</string>
+    <string name="xu_mac_source_rate">Request a 120 Hz display on Mac</string>
+    <string name="xu_mac_experiments_note">Reconnect to apply. The Mac may continue sending 60 fps. Turn off both rate requests if video stutters.</string>
 </resources>

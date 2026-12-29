@@ -68,7 +68,11 @@ final class AvcReceiver {
     private volatile int epochFrames;
 
     /** Pictures delivered since the media configuration. */
+    int epoch() { return epoch; }
     int epochFrames() { return epochFrames; }
+    private static final AtomicInteger generations=new AtomicInteger();
+    private volatile int generation=generations.incrementAndGet();
+    int generation() { return generation; }
 
     String progress() {
         return "epoch="+epoch+" rtp="+wirePackets+" verified="+verifiedPackets+" keyframe="+keySeen;
@@ -152,6 +156,7 @@ final class AvcReceiver {
         sentAtNs = System.nanoTime();
     }
     synchronized void restart(byte[] key,KeyframeFeedback next, boolean useHevc)throws Exception {
+        generation=generations.incrementAndGet();
         epoch++; wirePackets=0; verifiedPackets=0; keySeen=false;
         bytes=0; firstPacketNs=0; rejected=0; epochFrames=0; sentAtNs=System.nanoTime();
         Log.i("XdesxScreenShare","STREAM start epoch="+epoch);
@@ -164,6 +169,7 @@ final class AvcReceiver {
         hevc = useHevc ? new HevcPicture() : null;
     }
     synchronized void hide() {
+        generation=generations.incrementAndGet();
         suspended = true;
         pending.clear();gapSince=0;
         parts.clear();
@@ -249,6 +255,7 @@ final class AvcReceiver {
     // Called inline by the video sink. A missing decoder input breaks the reference chain
     // just like packet loss. A still desktop may send no more packets to trigger a request.
     void decoderDropped() {
+        generation=generations.incrementAndGet();
         decoderDrops++;
         wantKeyframe=true;
         try {

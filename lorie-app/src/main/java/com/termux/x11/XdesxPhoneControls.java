@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11;
 
+import com.termux.x11.screenshare.MacPerformance;
+
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -567,6 +569,12 @@ final class XdesxPhoneControls {
                 }
             }
             note(body,text(R.string.xu_desktop_graphics_note));
+            section(body,R.string.xu_mac_experiments);
+            macSwitch(body,graphics,MacPerformance.LOW_DELAY,R.string.xu_mac_delay);
+            macSwitch(body,graphics,MacPerformance.DIRECT,R.string.xu_mac_direct);
+            macSwitch(body,graphics,MacPerformance.WINDOW,R.string.xu_mac_window_rate);
+            macSwitch(body,graphics,MacPerformance.SOURCE,R.string.xu_mac_source_rate);
+            note(body,text(R.string.xu_mac_experiments_note));
             if (screen.isEmpty()) note(body,text(R.string.xu_screen_trouble_none));
             else {
                 section(body,R.string.xu_screen_trouble);
@@ -1074,6 +1082,10 @@ final class XdesxPhoneControls {
             return true;
         },ended);
         actions.typingChanged();
+    }
+
+    private void macSwitch(LinearLayout body,android.content.SharedPreferences prefs,String key,int label) {
+        switchRow(body,label,0,prefs.getBoolean(key,false),on -> prefs.edit().putBoolean(key,on).apply());
     }
 
     private void graphicsSwitch(LinearLayout body,android.content.SharedPreferences prefs,

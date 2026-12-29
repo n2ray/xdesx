@@ -88,6 +88,10 @@ public final class ScreenShareSession {
     private volatile boolean closed;
     /** The decoder for the attached Surface, or null while nothing shows the picture. */
     private volatile MediaCodec codec;
+    private volatile PictureQueue submissions;
+    private final MacPerformance performance;
+    private boolean triedHighRate;
+    private boolean inlineRecovery;
     // Opt in before connecting with adb shell setprop log.tag.XdesxFrame DEBUG.
     private static final String TRACE_TAG = "XdesxFrame";
     private final boolean traceFrames = Log.isLoggable(TRACE_TAG, Log.DEBUG);
@@ -162,6 +166,7 @@ public final class ScreenShareSession {
 
     private ScreenShareSession(Context c, ScreenShareStore.Host h, ScreenShareSizing z, Listener l) {
         context = c.getApplicationContext();
+        performance=MacPerformance.read(context);
         host = h;
         sizing = z;
         width = z.videoW;
@@ -351,6 +356,16 @@ public final class ScreenShareSession {
             }
             if (c == null) c = openDecoder(name, mime, surface);
             name = c.getName();
+            final MediaCodec target=c;
+            if (performance.lowDelay && !inlineRecovery)
+                submissions=new PictureQueue((data,ns,flags,due,generation) ->
+                        submit(target,data,data.length,ns,flags,due,generation), error ->
+                        ui.post(() -> {
+                            if (closed || codec!=target || pictureHidden || surface==null || shown==null) return;
+                            Log.w(TAG,"Video submit worker failed, returning to inline decode",error);
+                            inlineRecovery=true;
+                            attach(surface,shown);
+                        }));
             codec = c;
             if (traceFrames) Log.d(TRACE_TAG,"attach id="+System.identityHashCode(c)+" size="+width+"x"+height+" codec="+name);
             final MediaCodec mine = c;
@@ -359,6 +374,7 @@ public final class ScreenShareSession {
             Log.i(TAG, "ATTACH size=" + width + "x" + height + " decoder=" + name);
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "decoder", e);
+            if (submissions!=null) { submissions.close(); submissions=null; }
             if (c != null) c.release();
             codec = null;
             if (h) hevcFail("decoder configure: " + e.getMessage(), attempt);
@@ -426,7 +442,10 @@ public final class ScreenShareSession {
     private void releaseDecoder() {
         MediaCodec c;
         Thread d;
+        PictureQueue pending;
         synchronized (this) {
+            pending=submissions;
+            submissions=null;
             c = codec;
             d = drain;
             codec = null;
@@ -435,8 +454,10 @@ public final class ScreenShareSession {
             // A screen that went (or a new Surface) is no reason for H.264: the wait is for an attached decoder only
             cancelFirstFrameTimer();
         }
+        if (pending!=null) pending.close();
         if (c == null) return;
         try {
+            if (pending!=null) pending.join();
             if (d != null) d.join(300);
         } catch (InterruptedException ignored) { }
         try {
@@ -476,6 +497,8 @@ public final class ScreenShareSession {
                 if (host.measure) pipeline.add((delivered - pts * 1000) / 1e6);
             }
             if (pictureSeen) return;
+            DirectSession playing=direct;
+            if (playing!=null && !playing.rate.rendered(pts)) return;
             // Regular sessions need just the first presentation on each newly attached decoder.
             if (!host.measure && !traceFrames) c.setOnFrameRenderedListener(null,null);
             pictureSeen = true;
@@ -491,6 +514,19 @@ public final class ScreenShareSession {
         Log.i(TAG, "FIRST_FRAME ms=" + since + (first ? " (connect)" : " (shown again)") + " codec=" + codecName()
             + " attempt=" + attempt + " firs=" + (r != null ? r.firs : -1));
         if (l != null) l.firstFrame(since);
+        DirectSession live=direct;
+        if (performance.source && !triedHighRate && live!=null && !closed && !pictureHidden &&
+                !mediaPaused && relay==null && hevc) {
+            triedHighRate=true;
+            ui.postDelayed(() -> {
+                if (closed || live!=direct || codec!=c || pictureHidden || mediaPaused || relay!=null) return;
+                AvcReceiver active=receiver;
+                if (active==null) return;
+                live.rate.start(active.epoch());
+                Log.i(TAG,"Mac requesting 120 Hz at unchanged resolution");
+                changeMode(sizing);
+            },500);
+        }
     }
 
     private void drain(MediaCodec c) {
@@ -558,18 +594,48 @@ public final class ScreenShareSession {
         ui.post(() -> { if (!closed && shown != null) shown.modeChanged(); });  // fitted to what came
     }
 
+    private long sourceStart;
+    private int sourceFrames,sourceEpoch=-1;
+    private void sourceRate(long ns,int epoch) {
+        if (sourceEpoch!=epoch || ns<=sourceStart) {
+            sourceStart=ns;
+            sourceFrames=0;
+            sourceEpoch=epoch;
+            return;
+        }
+        sourceFrames++;
+        if (ns-sourceStart>=2_000_000_000L) {
+            Log.i(TAG,"Mac source access units="+sourceFrames+" span_ms="+(ns-sourceStart)/1_000_000L);
+            sourceStart=ns;
+            sourceFrames=0;
+        }
+    }
+
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
     private void frame(byte[] data, int size, long ns, int flags, long dueNs) {
         AvcReceiver activeSource = receiver;
-        if (activeSource == null || (activeSource.hevc != null) != hevc) return;
+        DirectSession live=direct;
+        if (live==null || activeSource==null || (activeSource.hevc!=null)!=hevc ||
+                !live.rate.accepts(activeSource.epoch())) return;
+        if (performance.source) sourceRate(ns,activeSource.epoch());
         MacRelay current = relay;
         if (current != null && !closed && !pictureHidden && !mediaPaused &&
                 current.forward(data, size, ns, activeSource.relayTime(ns), (flags & 1) != 0, pictureW(), pictureH()))
             lastFrameMs = android.os.SystemClock.uptimeMillis();
         MediaCodec c = codec;
         if (c == null || (activeSource.hevc != null) != hevc) return;
+        PictureQueue q=submissions;
+        if (q!=null) {
+            if (codec==c && receiver==activeSource &&
+                    !q.put(data,size,ns,flags,dueNs,activeSource.generation()) && codec==c && q==submissions)
+                activeSource.decoderDropped();
+        } else submit(c,data,size,ns,flags,dueNs,activeSource.generation());
+    }
+
+    private void submit(MediaCodec c,byte[] data,int size,long ns,int flags,long dueNs,int generation) {
         AvcReceiver r = receiver;
-        if (r != null && r.wantKeyframe && (flags & 1) == 0) return;
+        if (r==null || r.generation()!=generation || codec!=c || mediaPaused ||
+                (r.wantKeyframe && (flags & 1) == 0)) return;
         DirectSession d = direct;
         if (d == null) return;
         long arrived = System.nanoTime();
@@ -579,7 +645,8 @@ public final class ScreenShareSession {
             if (wait <= 0) break;
             java.util.concurrent.locks.LockSupport.parkNanos(Math.min(wait, 10000000L));
         }
-        if (closed || pictureHidden || codec != c || direct != d) return;
+        if (closed || pictureHidden || mediaPaused || codec != c || direct != d ||
+                receiver!=r || r.generation()!=generation) return;
         d.clock.lastVideoWaitMs = (System.nanoTime() - arrived) / 1_000_000L;
         if (hevc && "hevc-no-output".equals(test)) return;  // test: the decoder gets nothing, so shows nothing
         try {
@@ -601,6 +668,7 @@ public final class ScreenShareSession {
             buf.clear();
             buf.put(data, 0, size);
             long queue=traceFrames ? System.nanoTime() : 0;
+            if (d.rate.pending()) d.rate.submitting(r.epoch(),ns/1000);
             c.queueInputBuffer(idx, 0, size, ns / 1000, flags);
             long queued=System.nanoTime();
             d.clock.lastSubmitAgeMs = (queued - ns) / 1_000_000L;
@@ -608,13 +676,9 @@ public final class ScreenShareSession {
                 Log.d(TRACE_TAG,"in id="+System.identityHashCode(c)+" pts="+(ns/1000)+
                     " arrived="+arrived+" due="+dueNs+" queue="+queue+" queued="+queued);
             }
-        } catch (IllegalStateException | java.nio.BufferOverflowException e) {
+        } catch (IllegalStateException | java.nio.BufferOverflowException | IllegalArgumentException e) {
             // Detached meanwhile (released under us), or the decoder in use failing
-            boolean mine;
-            synchronized (this) {
-                mine = codec == c;
-            }
-            if (mine) {
+            if (codec==c) {
                 Log.w(TAG, "decoder input", e);
                 if (hevc) hevcFail("decoder input: " + e, attempt);
             }
@@ -650,6 +714,12 @@ public final class ScreenShareSession {
             @Override public void run() {
                 synchronized (ScreenShareSession.this) {
                     if (firstFrameTimer != this || codec != c || closed || pictureHidden || pictureSeen || my != attempt) return;
+                    DirectSession live=direct;
+                    if (live!=null && live.rate.fallback()) {
+                        Log.w(TAG,"Mac 120 Hz did not start, returning to 60 Hz");
+                        changeMode(sizing);
+                        return;
+                    }
                     if (anyPicture && retries++ < 2) {
                         Log.i(TAG,"Waiting for picture "+(receiver==null?"disconnected":receiver.progress()));
                         send(d -> {
@@ -680,7 +750,17 @@ public final class ScreenShareSession {
             }
         };
         firstFrameTimer = timer;
-        ui.postDelayed(timer, anyPicture ? 1300 : FIRST_FRAME_MS);
+        if (anyPicture && performance.lowDelay) {
+            ui.postDelayed(() -> {
+                synchronized (ScreenShareSession.this) {
+                    if (firstFrameTimer!=timer || closed || codec!=c || pictureSeen || pictureHidden ||
+                            mediaPaused || receiver==null || !receiver.wantKeyframe) return;
+                    receiver.requestRefresh();
+                }
+            },350);
+        }
+        DirectSession live=direct;
+        ui.postDelayed(timer,live!=null && live.rate.pending() ? 2800 : anyPicture ? 1300 : FIRST_FRAME_MS);
     }
 
     private synchronized void cancelFirstFrameTimer() {
@@ -712,13 +792,19 @@ public final class ScreenShareSession {
         if (asleep) { if (mask != 0) ui.post(this::wake); return; }  // the waking click is not the Mac's
         if (mask != 0) inputSent();
         DirectSession current = direct;
-        if (current != null) current.clock.pointer(mask, x, y, System.nanoTime());
+        if (current != null) {
+            long now=System.nanoTime();
+            if (mask!=0) current.clock.interact(now);
+            current.clock.pointer(mask,x,y,now);
+        }
         send(d -> d.pointer(mask, x, y));
     }
 
     public void wheel(int buttons, int wheel, int x, int y, int points) {
         if (asleep) { ui.post(this::wake); return; }
         inputSent();
+        DirectSession active=direct;
+        if (active!=null) active.clock.interact(System.nanoTime());
         send(d -> d.wheel(buttons, wheel, x, y, Math.min(384, points)));
     }
 
@@ -726,6 +812,8 @@ public final class ScreenShareSession {
     public void key(boolean down, int keysym) {
         if (asleep) { if (down) ui.post(this::wake); return; }
         if (down) inputSent();
+        DirectSession active=direct;
+        if (active!=null && down) active.clock.interact(System.nanoTime());
         send(d -> d.key(down, keysym));
     }
 
@@ -915,6 +1003,7 @@ public final class ScreenShareSession {
         if (closed) return;
         try (DirectSession d = new DirectSession(context, address, width, height, sizing.desktopW, sizing.desktopH, !host.fixed1080)) {
             transport = d;
+            d.clock.lowDelay=performance.lowDelay;
             if (closed) return;
             d.cursorChanged = shape -> ui.post(() -> {
                 if (closed || my != attempt) return;
