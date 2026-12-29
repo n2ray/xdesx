@@ -27,6 +27,14 @@ and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
 
+For 1.3.4-beta.1, the build script applies the beta.9 patch below and then
+`tools/xdesx/burrow-hints.patch`. The latter reuses a successful lookup for
+metadata and eligible read-only opens inside walked binds. A 4 KiB table of
+parent path hashes directs likely symlink paths to the full lookup. It stores
+no descriptors, targets or permissions. Writes and unsupported cases retain
+the normal path walk. Both patch digests and the final binary digest are
+pinned in `burrow.lock`.
+
 For 1.1.0-beta.9, apply the pinned `tools/xdesx/burrow-beta9.patch` to the clean
 checkout before building. Both APK workflows and the runtime suite check the
 base revision and patch digest. The patch reuses path translations within a

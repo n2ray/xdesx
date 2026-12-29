@@ -1,0 +1,202 @@
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -354,12 +354,16 @@
+  * is then the file, opened O_PATH (to be closed), else -1 and @host is to be
+  * used. ENOENT is final: no directory is checked for a file to create. */
+ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd);
++long metadata_fd(long dirfd, const char* path, int follow, char* host, long* fd);
++/* Only after a walked bind's RESOLVE_NO_SYMLINKS probe returned ELOOP. */
++long walk_linked(const char* guest, int follow, char* host, char* resolved);
+ /* openat() in one walk, when the kernel resolves the path as we would: a
+  * plain path and no symlink. -ELOOP, -EINVAL (openat2() is stricter) and
+  * -EACCES (the fake root's permissions) mean taking to_host()'s way. Without
+  * openat2 only ordinary reads in a proven directory can use the shortcut.
+  * *resolve requests an uncached fallback (own namespace or untrusted leaf). */
+-long open_direct(const char* guest, long flags, long mode, int* resolve);
++/* @linked is set if the failed open already proved a symlink in a walked bind. */
++long open_direct(const char* guest, long flags, long mode, int* resolve, int* linked);
+
+ /* trap.c */
+ void install_handler(void);
+--- a/src/path.c
++++ b/src/path.c
+@@ -577,6 +577,22 @@
+     char path[DIR_CACHE_PATH], res[DIR_CACHE_PATH], target[DIR_CACHE_PATH];
+ };
+ static struct link_entry link_cache[LINK_CACHE];
++
++/* A negative hint only. A matching parent is sent to to_host(), with
++ * its normal checks. Stale tags and collisions can only cost time. No
++ * descriptor, target, permission or positive lookup ever survives here. */
++#define LINK_HINTS 1024
++static uint32_t linked_parents[LINK_HINTS];
++
++static int linked_parent(const char* guest, long n, int remember) {
++    while (n > 1 && guest[n - 1] != '/') n--;
++    uint32_t hash = hash_path(guest, n);
++    uint32_t* slot = &linked_parents[hash % LINK_HINTS];
++    uint32_t tag = hash | 1u;
++    if (__atomic_load_n(slot, __ATOMIC_RELAXED) == tag) return 1;
++    if (remember) __atomic_store_n(slot, tag, __ATOMIC_RELAXED);
++    return 0;
++}
+
+ /* The length of the directory of the plain guest path @p (@n bytes), 0 if there is none to remember. */
+ static long link_dir(const char* p, long n) {
+@@ -1007,6 +1023,7 @@
+             if (++links > 40) return -ELOOP;
+             long lk = n; /* the symlink's own length in path, if it is the first */
+             int lexical = links == 1 && memcmp(path, out, lk) == 0;
++            if (lexical && !last && !no_openat2) linked_parent(path, length_of(path), 1);
+             target[t] = 0;
+             /* The last hard link is itself the resolved guest name. Only
+              * the host path should name its backing file. In particular,
+@@ -1349,14 +1366,57 @@
+     return plain(guest) && !starts_with(guest, "/proc/") && binding_of(guest, length_of(guest)) == 0;
+ }
+
+-long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
++/* For a path inside a walked bind, probe() already validates this same
++ * host path using RESOLVE_NO_SYMLINKS. Keep the successful descriptor for
++ * metadata, or do the read-only open as the probe. Leave binding roots,
++ * kernel-resolved binds and special file systems to the original walk. */
++static const struct bind* walked_child(const char* guest, long n) {
++    if (guest[n - 1] == '/' || starts_with(guest, "/proc/") ||
++        starts_with(guest, "/dev/") || starts_with(guest, "/sys/")) return 0;
++    const struct bind* b = binding_of(guest, n);
++    if (!b || !b->walked || n <= b->guest_length || !plain(guest)) return 0;
++    if (starts_with(b->host, "/proc/") || same(b->host, "/proc") ||
++        starts_with(b->host, "/dev/") || same(b->host, "/dev") ||
++        starts_with(b->host, "/sys/") || same(b->host, "/sys")) return 0;
++    return b;
++}
++
++/* This call already proved a symlink. Resume at the original walk. */
++long walk_linked(const char* guest, int follow, char* host, char* resolved) {
++    uint64_t start = stats_start();
++    long r = walk(guest, follow, host, resolved, 0);
++    stats_step(STATS_WALK, start);
++    return r;
++}
++
++static long lookup_fd(long dirfd, const char* path, int follow, char* host, long* fd, int metadata) {
+     char guest[PATH_MAX], resolved[PATH_MAX];
+     *fd = -1;
+     if (path == 0) return -EFAULT;
+     if (path[0] == 0) return -ENOENT;
+     long r = guest_absolute(dirfd, path, guest);
+     if (r < 0) return r;
+-    if (!direct(guest)) return to_host(guest, follow, host, 0);
++    if (!direct(guest)) {
++        if (metadata && !no_openat2) {
++            long n = length_of(guest);
++            const struct bind* b = walked_child(guest, n);
++            if (b && host_bound(guest, n, host, b) >= 0) {
++                struct open_how how = {O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW), 0, RESOLVE_NO_SYMLINKS};
++                uint64_t start = stats_start();
++                r = open_how_host(host, &how);
++                stats_step(STATS_PROBE, start);
++                if (r >= 0) {
++                    *fd = r;
++                    return 0;
++                }
++                /* A metadata lookup cannot create its leaf. As in host_fd
++                 * for the rootfs, ENOENT on a symlink-free path is final. */
++                if (r == -ENOENT || r == -ENOTDIR) return r;
++                if (r == -ELOOP) return walk_linked(guest, follow, host, resolved);
++            }
++        }
++        return to_host(guest, follow, host, 0);
++    }
+     uint64_t start = stats_start();
+     if (no_openat2) {
+         char via[PATH_MAX];
+@@ -1402,6 +1462,14 @@
+     r = walk(guest, follow, host, resolved, 0);
+     stats_step(STATS_WALK, start);
+     return r;
++}
++
++long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
++    return lookup_fd(dirfd, path, follow, host, fd, 0);
++}
++
++long metadata_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
++    return lookup_fd(dirfd, path, follow, host, fd, 1);
+ }
+
+ /* stat followed by open is common in file browsers and interpreters.
+@@ -1426,10 +1494,30 @@
+     return sys(NR_openat, AT_FDCWD, host, flags | O_NOFOLLOW, mode);
+ }
+
+-long open_direct(const char* guest, long flags, long mode, int* resolve) {
++long open_direct(const char* guest, long flags, long mode, int* resolve, int* linked) {
+     char host[PATH_MAX];
+     if (no_openat2) return try_cached_read && !*resolve ? cached_read(guest, flags, mode, host, resolve) : -ELOOP;
+-    if (!direct(guest)) return -ELOOP;
++    if (!direct(guest)) {
++        /* No O_PATH, create, write or changed flags. open_checked preserves
++         * FIFO waiting and link counts. Virtual /proc paths are excluded. */
++        if (*resolve || (flags & ~(long) (O_CLOEXEC | 0400000 /* arm64 O_LARGEFILE */))) return -ELOOP;
++        long n = length_of(guest);
++        const struct bind* b = walked_child(guest, n);
++        if (!b || linked_parent(guest, n, 0)) return -ELOOP;
++        if (host_bound(guest, n, host, b) < 0) return -ELOOP;
++        struct open_how how = {(uint64_t) flags, 0, RESOLVE_NO_SYMLINKS};
++        uint64_t start = stats_start();
++        /* Do not fall through to open_no_symlinks: it can add a visible
++         * O_NOFOLLOW when openat2 is unavailable on the very first call. */
++        long result = open_checked(NR_openat2, host, flags, (long) &how, sizeof(how));
++        stats_step(STATS_OPEN, start);
++        if (result == -ENOSYS) {
++            no_openat2 = 1;
++            return -ELOOP;
++        }
++        if (result == -ELOOP) *linked = 1;
++        return result;
++    }
+     uint64_t start = stats_start();
+     long r = host_of(guest, length_of(guest), host);
+     if (r < 0) return r;
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -850,7 +850,7 @@
+ /* newfstatat() of @path into @st, the last component followed if @follow;
+  * @host is the host path. */
+ static long stat_host(long dirfd, const char* path, int follow, char* host, struct kstat* st) {
+-    long fd, r = host_fd(dirfd, path, follow, host, &fd);
++    long fd, r = metadata_fd(dirfd, path, follow, host, &fd);
+     if (r < 0) return r;
+     if (fd < 0) return sys(NR_newfstatat, AT_FDCWD, host, st, follow ? 0 : AT_SYMLINK_NOFOLLOW);
+     r = sys(NR_newfstatat, fd, "", st, AT_EMPTY_PATH);
+@@ -918,7 +918,7 @@
+  * component followed if @follow; @host is the host path. */
+ static long statx_host(long dirfd, const char* path, int follow, long flags, long mask, char* host,
+                        struct kstatx* stx) {
+-    long fd, r = host_fd(dirfd, path, follow, host, &fd);
++    long fd, r = metadata_fd(dirfd, path, follow, host, &fd);
+     if (r < 0) return r;
+     flags &= ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW);
+     if (fd < 0) return sys6(NR_statx, AT_FDCWD, (long) host, flags | (follow ? 0 : AT_SYMLINK_NOFOLLOW), mask, (long) stx, 0);
+@@ -2184,8 +2184,8 @@
+         int camera = video_node(guest);
+         if (camera >= 0) return video_open(camera, flags);
+         if (!may_inspect(guest)) return -EACCES;
+-        int resolve = own_namespace;
+-        r = open_direct(guest, flags, (long) x[3], &resolve);
++        int resolve = own_namespace, linked = 0;
++        r = open_direct(guest, flags, (long) x[3], &resolve, &linked);
+         if (r != -ELOOP && r != -EINVAL && r != -EACCES) return l2s_path_fd(r, flags);
+         int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char resolved[PATH_MAX];
+@@ -2194,7 +2194,8 @@
+          * was given has to say). Elsewhere the open is served by the path cache: it was, of
+          * all the path calls, the one that never was, and it is the one build, git and apt
+          * make most (18, 26 and 30% of their traps). */
+-        r = to_host(guest, follow, host, resolve ? resolved : 0);
++        r = linked ? walk_linked(guest, follow, host, resolved)
++                   : to_host(guest, follow, host, resolve ? resolved : 0);
+         /* /proc/self/fd/N of a descriptor this process holds is left to the kernel, which refuses a memfd
+          * (SELinux; a pipe or a regular file reopens).  A dup() of N would answer it, but not as the reopen: it
+          * keeps the target's access mode, and a caller that reopens a *writable* memfd read-only (Chromium's
