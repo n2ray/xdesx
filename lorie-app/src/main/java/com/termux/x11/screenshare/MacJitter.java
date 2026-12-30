@@ -10,6 +10,27 @@ final class MacJitter {
 
     int units() { return reserve; }
 
+    /** Writer only. Silence already inserted by the hardware callback increases
+     * the media offset. Don't add a second full jitter window for the same gap.
+     * Return to conservative buffering after repeated starvation or a large burst. */
+    static final class Guard {
+        private long first;
+        private int incidents;
+        private volatile boolean safe;
+        void reset() { first=0; incidents=0; safe=false; }
+        void shortage(long now) {
+            if (incidents==0 || now-first>=2_000*MS) {
+                first=now;
+                incidents=0;
+            }
+            if (++incidents>=3) safe=true;
+        }
+        boolean enabled(int burst) { return !safe && burst>0 && burst<=240; }
+        int target(int normal,int burst) {
+            return enabled(burst) ? Math.min(3,normal) : normal;
+        }
+    }
+
     synchronized void decoded(long now,int frames) {
         if (changed==0) changed=now;
         if (previous!=0 && now>previous && now-previous<500*MS) {

@@ -62,5 +62,5 @@
     <string name="xu_mac_direct">直接以原生全螢幕開啟 Mac</string>
     <string name="xu_mac_window_rate">要求 120 Hz Android 視窗</string>
     <string name="xu_mac_source_rate">向 Mac 要求 120 Hz 虛擬螢幕</string>
-    <string name="xu_mac_experiments_note">重新連線後生效。Mac 可能仍只傳送 60 FPS。如有卡頓，請關閉兩項更新率要求。</string>
+    <string name="xu_mac_experiments_note">低延遲模式優先回應操作。如遇斷音或聲音延遲，請關閉此模式。重新連線後生效。Mac 可能仍只傳送 60 FPS。如有卡頓，請關閉兩項更新率要求。</string>
 </resources>

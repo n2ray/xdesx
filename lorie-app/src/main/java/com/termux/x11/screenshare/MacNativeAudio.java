@@ -11,7 +11,10 @@ final class MacNativeAudio implements MacPcmPlayer.Output {
     private static native int metric(long stream,int key);
     private static native boolean timestamp(long stream,long[] stamp);
     private static native void release(long stream);
+    private static native void restoreLead(long stream);
     private long stream;
+
+    public void restoreReserve() { if (stream!=0) restoreLead(stream); }
 
     static MacNativeAudio create() {
         System.loadLibrary("xdesx_mac_audio");

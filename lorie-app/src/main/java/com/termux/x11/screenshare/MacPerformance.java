@@ -42,10 +42,16 @@ public final class MacPerformance {
 
     public static MacPerformance read(Context context) {
         SharedPreferences p=context.getSharedPreferences("desktop-graphics",Context.MODE_PRIVATE);
+        return fromPreferences(p);
+    }
+
+    // The visible low-delay switch selects the shared callback profile.
+    // Keep individual overrides for route and compatibility testing.
+    static MacPerformance fromPreferences(SharedPreferences p) {
         return new MacPerformance(p.getBoolean(LOW_DELAY,false),p.getBoolean(WINDOW,false),
                 p.getBoolean(SOURCE,false),p.getBoolean(DIRECT,false),
-                p.getBoolean(FAST_AUDIO,false),p.getBoolean(INTERACTIVE_VIDEO,false),
-                p.getBoolean("mac-split-audio",false),p.getBoolean("mac-native-audio",false),
-                p.getBoolean("mac-pcm-catchup",false));
+                p.getBoolean(FAST_AUDIO,false),p.getBoolean(INTERACTIVE_VIDEO,true),
+                p.getBoolean("mac-split-audio",true),p.getBoolean("mac-native-audio",true),
+                p.getBoolean("mac-pcm-catchup",true));
     }
 }

@@ -203,7 +203,7 @@ final class AudioReceiver {
             AudioTimestamp hardware = new AudioTimestamp();
             long nextTiming = 0;
             AudioPlayout.Recovery recovery = new AudioPlayout.Recovery();
-            int pollMs = AudioPlayout.POLL_MS;
+            int pollMs = AudioPlayout.POLL_MS, quickPolls = 0;
             long nextRoute = 0, nextReport = SystemClock.elapsedRealtime()+10000;
             while (Thread.currentThread()==worker) {
                 if (player!=null) player.check();
@@ -320,9 +320,21 @@ final class AudioReceiver {
                 while (!forwarding && Thread.currentThread() == worker) {
                     int i = decoder.dequeueOutputBuffer(info, waitMs * 1000L);
                     if (i < 0) {
-                        if (i == MediaCodec.INFO_TRY_AGAIN_LATER) pollMs -= waitMs;
+                        if (i == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                            pollMs -= waitMs;
+                            // Drain a late codec result without sleeping for a whole AU.
+                            // No busy polling when the sender is silent.
+                            if (player!=null && clock.nativeAudio) {
+                                if (submitted && waitMs>0) quickPolls=3;
+                                if (quickPolls>0) {
+                                    quickPolls--;
+                                    pollMs=quickPolls==0 ? AudioPlayout.POLL_MS-4 : 1;
+                                }
+                            }
+                        }
                         break;
                     }
+                    quickPolls=0;
                     waitMs = 0;
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);

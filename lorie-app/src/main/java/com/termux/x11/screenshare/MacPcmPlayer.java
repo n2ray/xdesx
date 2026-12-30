@@ -18,6 +18,7 @@ final class MacPcmPlayer implements Runnable {
         void start();
         boolean timestamp(long[] stamp);
         default void checkRoute() {}
+        default void restoreReserve() {}
         default int callbacks() { return 0; }
         default int padding() { return 0; }
         default int shortages() { return 0; }
@@ -80,7 +81,11 @@ final class MacPcmPlayer implements Runnable {
     }
     void start() { writer.start(); }
     int depth() { return ready.size(); }
-    int reserve() { return jitter.units(); }
+    private final MacJitter.Guard guard=new MacJitter.Guard();
+    int reserve() {
+        int n=jitter.units();
+        return backend==2 ? guard.target(n,burst) : n;
+    }
     void check() { if (failure!=null) throw failure; }
     void offer(ByteBuffer pcm,int source,int stamp,boolean sound) {
         check();
@@ -119,6 +124,7 @@ final class MacPcmPlayer implements Runnable {
     }
     private void release() {
         playing=false;
+        backend=0;
         priming=true;
         if (out!=null) {
             Output previous=out;
@@ -142,9 +148,10 @@ final class MacPcmPlayer implements Runnable {
             if (out==null) fallback();
         }
         if (out==null) out=factory.open(false);
-        backend=preferNative ? 2 : 1;
         capacity=out.capacity();
         burst=out.burst();
+        guard.reset();
+        backend=preferNative ? 2 : 1;
         priorCount=out.underruns();
         if (tempo!=null) tempo.reset(System.nanoTime());
     }
@@ -165,6 +172,10 @@ final class MacPcmPlayer implements Runnable {
             priorCount=count;
             underruns+=delta;
             jitter.starved(now);
+            if (preferNative && guard.enabled(burst)) {
+                guard.shortage(now);
+                if (!guard.enabled(burst)) out.restoreReserve();
+            }
             if (tempo!=null) tempo.reset(now);
             sink.reset(delta);
             position.start(now);

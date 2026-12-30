@@ -197,7 +197,7 @@ final class MediaClock {
                 // Recheck even for pictures already waiting when the input arrived.
                 // Keep reference frames. Rejoin the speaker timeline at +1 ms per 5 ms.
                 long recovery=Math.max(0,age-DRAG_GRACE_NS)/5;
-                long budget=splitAudio ? 5_000_000L : 0;
+                long budget=splitAudio && !nativeAudio ? 5_000_000L : 0;
                 return Math.min(dueNs,firstPacketNs+budget+recovery);
             }
         }

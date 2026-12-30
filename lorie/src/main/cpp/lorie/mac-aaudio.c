@@ -55,7 +55,7 @@ JNIEXPORT jlong JNICALL JNI(open)(JNIEnv *env, jclass type) {
         return 0;
     }
     out->stream=s;
-    out->ring.limit=burst>480 ? (unsigned)(2*burst) : 960u;
+    out->ring.limit=burst<=240 || burst>480 ? (unsigned)(2*burst) : 960u;
     return (jlong)(intptr_t)out;
 }
 JNIEXPORT jint JNICALL JNI(writeFrames)(JNIEnv *env, jclass type, jlong handle,
@@ -98,4 +98,11 @@ JNIEXPORT void JNICALL JNI(release)(JNIEnv *env, jclass type, jlong handle) {
     AAudioStream_requestStop(STREAM);
     AAudioStream_close(STREAM);
     free(OWNER);
+}
+
+// Only the producer reads and writes limit. The hardware callback uses
+// the fixed ring size. Called only on streams with bursts of at most 240.
+JNIEXPORT void JNICALL JNI(restoreLead)(JNIEnv *env, jclass type, jlong handle) {
+    (void)env; (void)type;
+    if (handle) OWNER->ring.limit=960u;
 }
