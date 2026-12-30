@@ -18,6 +18,9 @@ final class MacPcmPlayer implements Runnable {
         void start();
         boolean timestamp(long[] stamp);
         default void checkRoute() {}
+        default int callbacks() { return 0; }
+        default int padding() { return 0; }
+        default int shortages() { return 0; }
         void close();
     }
     interface Factory {
@@ -46,6 +49,9 @@ final class MacPcmPlayer implements Runnable {
     private final MacPlayout position=new MacPlayout();
     private final long[] hardware=new long[2];
     private boolean preferNative;
+    private MacTempo tempo;
+    volatile long removedFrames, inputFrames;
+    volatile int callbacks, padding, shortages;
     private volatile boolean closed;
     private volatile int epoch;
     private volatile RuntimeException failure;
@@ -57,13 +63,14 @@ final class MacPcmPlayer implements Runnable {
     private int priorCount;
     private boolean priming=true;
 
-    MacPcmPlayer(AudioRoute route,boolean nativeAudio,Sink sink) {
+    MacPcmPlayer(AudioRoute route,boolean nativeAudio,boolean catchUp,Sink sink) {
         this(new Factory() {
             public Output open(boolean useNative) {
                 return useNative ? MacNativeAudio.create() : new MacTrackOutput(route);
             }
             public boolean systemOutput() { return route.usesSystemOutput(); }
         },nativeAudio,sink);
+        if (catchUp) tempo=new MacTempo();
     }
     MacPcmPlayer(Factory factory,boolean nativeAudio,Sink sink) {
         this.factory=factory;
@@ -139,6 +146,7 @@ final class MacPcmPlayer implements Runnable {
         capacity=out.capacity();
         burst=out.burst();
         priorCount=out.underruns();
+        if (tempo!=null) tempo.reset(System.nanoTime());
     }
 
     private void observe(Block block,long now) {
@@ -148,12 +156,16 @@ final class MacPcmPlayer implements Runnable {
             nextRoute=now+500*MS;
         }
         if (!playing) return;
+        callbacks=out.callbacks();
+        padding=out.padding();
+        shortages=out.shortages();
         int count=out.underruns();
         if (count>priorCount) {
             int delta=count-priorCount;
             priorCount=count;
             underruns+=delta;
             jitter.starved(now);
+            if (tempo!=null) tempo.reset(now);
             sink.reset(delta);
             position.start(now);
             lastStamp=0;
@@ -185,6 +197,7 @@ final class MacPcmPlayer implements Runnable {
 
     private void play(Block block) throws InterruptedException {
         long progress=System.nanoTime();
+        boolean processed=false;
         while (!closed && block.epoch==epoch && block.data.hasRemaining()) {
             try {
                 if (out==null) open();
@@ -202,6 +215,12 @@ final class MacPcmPlayer implements Runnable {
                     observe(block,System.nanoTime());
                     if (priming) continue;
                 }
+                if (!processed) {
+                    processed=true;
+                    inputFrames+=block.data.remaining()/4;
+                    if (tempo!=null && playing && block.sound)
+                        removedFrames+=tempo.process(block.data,depth(),System.nanoTime());
+                }
                 long before=System.nanoTime();
                 int frames=out.write(block.data);
                 long after=System.nanoTime();
@@ -210,7 +229,7 @@ final class MacPcmPlayer implements Runnable {
                     progress=after;
                     written+=frames;
                 }
-                if (!playing && (written>=Math.min(capacity,AudioPlayout.FRAME) || frames==0)) {
+                if (!playing && (written>=Math.min(capacity,Math.max(burst,AudioPlayout.FRAME)) || frames==0)) {
                     if (closed || block.epoch!=epoch) return;
                     out.start();
                     playing=true;

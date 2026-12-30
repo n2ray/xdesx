@@ -1026,6 +1026,7 @@ public final class ScreenShareSession {
             transport = d;
             d.clock.splitAudio=performance.splitAudio;
             d.clock.nativeAudio=performance.nativeAudio;
+            d.clock.catchUp=performance.catchUp;
             d.clock.fastAudio=performance.fastAudio;
             d.clock.interactiveVideo=performance.interactiveVideo;
             d.clock.lowDelay=performance.lowDelay;

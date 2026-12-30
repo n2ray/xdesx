@@ -154,7 +154,7 @@ final class AudioReceiver {
             AudioRoute route=AudioRoute.forScreenSharing(context);
             if (clock.splitAudio) {
                 Thread owner=Thread.currentThread();
-                player=new MacPcmPlayer(route,clock.nativeAudio,new MacPcmPlayer.Sink() {
+                player=new MacPcmPlayer(route,clock.nativeAudio,clock.catchUp,new MacPcmPlayer.Sink() {
                     public void anchor(int source,int stamp,long due,long now,long decodedAt) {
                         synchronized (AudioReceiver.this) {
                             if (worker==owner) clock.played(source,stamp,due,now);

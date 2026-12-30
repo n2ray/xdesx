@@ -161,7 +161,7 @@ final class MediaClock {
     }
     volatile boolean lowDelay;
     volatile boolean fastAudio, interactiveVideo;
-    volatile boolean splitAudio, nativeAudio;
+    volatile boolean splitAudio, nativeAudio, catchUp;
 
     void interact(long now) {
         if (lowDelay) interactiveNs=now;
