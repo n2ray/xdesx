@@ -1,0 +1,24 @@
+AAudioStreamBuilder_openStream
+NONE perfMode = 12
+AAudioStreamBuilder_openStream perf = LL burst = 192
+AAudioStreamBuilder_openStream returns 0 AAUDIO_OK
+AAudioStream_requestStart
+AAudioStream_requestStart
+AAudioStream_requestStop
+AAudioStream_close
+AAudioStream_close
+AAudioStreamBuilder_openStream
+NONE perfMode = 12
+AAudioStreamBuilder_openStream perf = LL burst = 192
+AAudioStreamBuilder_openStream returns 0 AAUDIO_OK
+AAudioStream_requestStart
+AAudioStream_requestStart
+AAudioStream_requestStop
+AAudioStream_close
+AAudioStream_close
+AAudioStreamBuilder_openStream
+NONE perfMode = 12
+AAudioStreamBuilder_openStream perf = LL burst = 192
+AAudioStreamBuilder_openStream returns 0 AAUDIO_OK
+AAudioStream_requestStart
+AAudioStream_requestStart

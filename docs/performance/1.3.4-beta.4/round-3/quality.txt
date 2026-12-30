@@ -1,0 +1,16 @@
+stage 0 audio changes (s,frames,underruns,lost,playing) [(0.25, '9600', '0', '14', 'true')]
+high req 0 proven 0
+from 3000 matched 536 lag (21.73, 357.56) av 536 (323.96, 333.77) over40 473 interval (16.66, 99.96)
+from 6000 matched 429 lag (22.44, 359.42) av 429 (324.57, 334.01) over40 366 interval (16.66, 99.96)
+stage 1 audio changes (s,frames,underruns,lost,playing) [(0.55, '3840', '0', '0', 'false'), (2.07, '3840', '0', '0', 'true'), (15.77, '5760', '1', '5', 'true')]
+high req 0 proven 0
+from 3000 matched 578 lag (151.47, 160.82) av 565 (1.99, 7.35) over40 14 interval (16.66, 49.98)
+from 6000 matched 459 lag (152.15, 160.52) av 459 (1.37, 6.28) over40 7 interval (16.66, 49.98)
+stage 2 audio changes (s,frames,underruns,lost,playing) [(0.53, '1920', '0', '0', 'false'), (2.04, '2880', '2', '0', 'true'), (2.56, '3840', '4', '0', 'true'), (3.06, '5760', '6', '0', 'true'), (4.56, '7680', '7', '0', 'true')]
+high req 0 proven 0
+from 3000 matched 594 lag (145.06, 157.59) av 584 (3.23, 9.33) over40 17 interval (16.66, 49.98)
+from 6000 matched 501 lag (145.96, 157.87) av 501 (3.3, 6.01) over40 0 interval (16.66, 49.98)
+stage 3 audio changes (s,frames,underruns,lost,playing) [(0.14, '9600', '8', '0', 'false'), (0.64, '9600', '8', '3', 'true')]
+high req 0 proven 0
+from 3000 matched 511 lag (22.57, 246.65) av 511 (225.25, 235.76) over40 434 interval (16.66, 99.95)
+from 6000 matched 411 lag (22.55, 246.66) av 411 (226.13, 236.16) over40 353 interval (16.66, 99.95)

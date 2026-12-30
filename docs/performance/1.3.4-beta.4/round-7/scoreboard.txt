@@ -1,0 +1,25 @@
+AWDL samples Counter({'1': 278})
+stage 0 configuration samples Counter({('legacy', '', '', '', '9600', ''): 30})
+timing samples 260 writer->speaker (221.98, 224.59)
+ring estimate None after ring estimate None
+under first,last 0 0  lost first,last 65 65
+active total/mapped 452 452 video (24.2, 323.84) absAV (276.21, 291.75) out 356 both 0
+quiet total/mapped 108 108 video (318.02, 327.0) absAV (17.45, 18.46) out 0 both 0
+stage 1 configuration samples Counter({('2', 'false', 'false', '192', '384', '0'): 30})
+timing samples 362 writer->speaker (50.63, 52.63)
+ring estimate (20.0, 20.0) after ring estimate (31.47, 32.77)
+padding first,last 1440 2112  under first,last 2 3  shortages first,last 1 2  lost first,last 0 0  pcmdrops first,last 0 0  fallback first,last 0 0  removed first,last 0 0
+active total/mapped 492 492 video (24.05, 36.0) absAV (120.59, 133.41) out 480 both 9
+quiet total/mapped 136 118 video (143.06, 162.21) absAV (5.93, 49.82) out 8 both 0
+stage 2 configuration samples Counter({('2', 'true', 'false', '192', '384', '384'): 30})
+timing samples 363 writer->speaker (38.49, 40.54)
+ring estimate (8.0, 8.0) after ring estimate (31.43, 32.75)
+padding first,last 0 480  under first,last 0 1  shortages first,last 0 1  lost first,last 0 0  pcmdrops first,last 0 0  fallback first,last 0 0  removed first,last 0 0
+active total/mapped 383 382 video (22.36, 43.21) absAV (127.59, 138.69) out 379 both 2
+quiet total/mapped 148 132 video (132.98, 157.59) absAV (0.57, 33.59) out 6 both 0
+stage 3 configuration samples Counter({('2', 'true', 'false', '192', '384', '384'): 30})
+timing samples 347 writer->speaker (38.59, 40.59)
+ring estimate (8.0, 8.0) after ring estimate (32.27, 32.8)
+padding first,last 1152 2976  under first,last 2 4  shortages first,last 2 4  lost first,last 0 12  pcmdrops first,last 0 0  fallback first,last 0 0  removed first,last 0 582
+active total/mapped 364 361 video (21.26, 32.14) absAV (146.24, 174.1) out 361 both 0
+quiet total/mapped 187 172 video (137.52, 159.72) absAV (4.37, 51.3) out 13 both 0

@@ -1,0 +1,15 @@
+1 video gap median,p95 (16.56, 101.93)
+audio gap > 50 ms 57 no video during gap 41 at least 2 video 0
+audio gap > 80 ms 56 no video during gap 40 at least 2 video 0
+audio gap > 100 ms 17 no video during gap 12 at least 2 video 0
+alternate gap end interval median,p95 (524.38, 573.48) within 500-550 ms 45 of 54
+2 video gap median,p95 (17.01, 100.49)
+audio gap > 50 ms 57 no video during gap 43 at least 2 video 0
+audio gap > 80 ms 54 no video during gap 40 at least 2 video 0
+audio gap > 100 ms 16 no video during gap 8 at least 2 video 0
+alternate gap end interval median,p95 (525.23, 720.49) within 500-550 ms 45 of 52
+3 video gap median,p95 (16.19, 98.94)
+audio gap > 50 ms 58 no video during gap 48 at least 2 video 0
+audio gap > 80 ms 55 no video during gap 46 at least 2 video 0
+audio gap > 100 ms 11 no video during gap 7 at least 2 video 0
+alternate gap end interval median,p95 (525.09, 742.1) within 500-550 ms 48 of 53

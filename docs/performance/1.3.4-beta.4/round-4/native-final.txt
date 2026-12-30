@@ -1,0 +1,12 @@
+AAudioStreamBuilder_openStream
+NONE perfMode = 12
+AAudioStreamBuilder_openStream perf = NO burst = 3844
+AAudioStreamBuilder_openStream returns 0 AAUDIO_OK
+AAudioStream_close
+AAudioStream_close
+AAudioStreamBuilder_openStream
+NONE perfMode = 12
+AAudioStreamBuilder_openStream perf = NO burst = 3844
+AAudioStreamBuilder_openStream returns 0 AAUDIO_OK
+AAudioStream_close
+AAudioStream_close

@@ -1,0 +1,35 @@
+gateway Mac uniform windows
+mac session n=2681 rtt=(6.0, 75.47) max=102.82 rtt>50=269 rxgaps>80=141 peak=524.30 two-gap interval=(524.05, 530.72) tx intervals=(26.58, 29.7)
+phone session n=359 rtt=(3.06, 8.12) max=86.20 rtt>50=2
+interface transitions [(0.009, 1), (36.901, 0)]
+stage 0 offset -0.082 AWDL Counter({1: 58})
+Mac gateway n=559 rtt=(7.37, 91.19) max=101.15 rtt>50=112 rxgaps>80=56
+phone gateway n=74 rtt=(2.6, 5.97) max=8.20 rtt>50=0
+wire N 1501 gap ms (7.54, 17.37) max 112.13 over80 56
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 56 56 28
+pilot N 1498 gap ms (7.39, 18.11) max 113.78 over80 56
+pilot variable transit ms (5.9, 85.05) p99 93.8
+backend,burst,short option Counter({('legacy', '', ''): 30}) target Counter({'9600': 30})
+stage 1 offset 17.923 AWDL Counter({1: 59})
+Mac gateway n=556 rtt=(7.05, 89.56) max=99.52 rtt>50=105 rxgaps>80=57
+phone gateway n=74 rtt=(3.09, 7.25) max=10.20 rtt>50=0
+wire N 1494 gap ms (8.05, 18.05) max 112.47 over80 56
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 56 53 27
+pilot N 1494 gap ms (7.69, 18.87) max 112.53 over80 56
+pilot variable transit ms (5.3, 84.47) p99 93.77
+backend,burst,short option Counter({('2', '192', 'false'): 30}) target Counter({'4320': 30})
+stage 2 offset 35.98 AWDL Counter({0: 58})
+Mac gateway n=552 rtt=(5.18, 8.77) max=14.08 rtt>50=0 rxgaps>80=0
+phone gateway n=74 rtt=(3.35, 8.21) max=16.50 rtt>50=0
+wire N 1498 gap ms (9.11, 25.03) max 83.44 over80 1
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 0 0 0
+pilot N 1493 gap ms (9.08, 25.65) max 83.56 over80 1
+pilot variable transit ms (4.62, 21.9) p99 42.55
+backend,burst,short option Counter({('2', '192', 'false'): 30}) target Counter({'4320': 10, '3840': 10, '2400': 5, '3360': 5})
+stage 3 offset 54.037 AWDL Counter({0: 59})
+Mac gateway n=557 rtt=(5.3, 8.43) max=13.16 rtt>50=0 rxgaps>80=0
+phone gateway n=74 rtt=(3.54, 9.05) max=12.00 rtt>50=0
+wire N 1501 gap ms (9.01, 25.3) max 43.49 over80 0
+pilot N 1500 gap ms (8.89, 25.48) max 42.34 over80 0
+pilot variable transit ms (4.44, 20.91) p99 30.31
+backend,burst,short option Counter({('2', '192', 'true'): 30}) target Counter({'2880': 18, '2400': 12})

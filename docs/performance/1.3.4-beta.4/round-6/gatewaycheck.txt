@@ -1,0 +1,2 @@
+baseline n=640 rtt=(6.13, 72.86) max=99.07 rtt>50=59 rxgaps>80=35 peak=524.25 two-gap interval=(1048.94, 1052.48) tx intervals=(29.26, 30.27)
+restored n=640 rtt=(6.7, 85.77) max=103.65 rtt>50=121 rxgaps>80=70 peak=524.25 two-gap interval=(524.16, 529.04) tx intervals=(28.99, 30.18)

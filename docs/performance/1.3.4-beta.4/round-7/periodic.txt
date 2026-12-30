@@ -1,0 +1,6 @@
+wire gap_count 227 peak near prior cycle ms 524.3 strength at 524.288 ms harmonics 0.376 0.711 0.905 0.02
+two phase clusters n,median absolute deviation [(114, 1.51), (113, 1.1)] spacing 326.95 197.33
+pilot gap_count 226 peak near prior cycle ms 524.3 strength at 524.288 ms harmonics 0.377 0.709 0.907 0.014
+two phase clusters n,median absolute deviation [(114, 1.64), (112, 1.16)] spacing 326.98 197.3
+pcmout gap_count 170 peak near prior cycle ms 524.3 strength at 524.288 ms harmonics 0.376 0.71 0.903 0.015
+two phase clusters n,median absolute deviation [(86, 1.5), (84, 1.17)] spacing 326.94 197.35

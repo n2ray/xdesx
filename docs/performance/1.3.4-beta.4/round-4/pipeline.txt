@@ -1,0 +1,40 @@
+stage 0 output/capacity/burst Counter({('legacy', '9600', ''): 29})
+target frames Counter({9600: 29}) depth None peak write ms 0.0
+maxima (full phase) {'under': 0, 'fallback': None, 'pcmdrops': None, 'dropped': 0, 'late': 0, 'lost': 38}
+observed xrun changes [(0.26, '0')]
+hardware samples 248 rx to decoded None queued to writer None writer to predicted speaker (221.93, 224.63) total (279.66, 282.71)
+all PCM 0 rx to decode None
+rx spacing ms None over 30ms 0 max 0
+elapsed spacing ms None over 30ms 0 max 0
+active mapped,total 396 396 abs>40 396 both <=30ms video & <=40ms AV 0
+quiet mapped,total 49 49 abs>40 3 both <=30ms video & <=40ms AV 0
+stage 1 output/capacity/burst Counter({('1', '1440', '0'): 30})
+target frames Counter({4320: 30}) depth (10.5, 12) peak write ms 4.140469
+maxima (full phase) {'under': 4, 'fallback': 0, 'pcmdrops': 0, 'dropped': 0, 'late': 0, 'lost': 16}
+observed xrun changes [(0.53, '0'), (2.04, '1'), (2.54, '2'), (4.55, '4')]
+hardware samples 357 rx to decoded (10.71, 28.62) queued to writer (103.73, 119.84) writer to predicted speaker (52.53, 54.47) total (169.34, 183.9)
+all PCM 1479 rx to decode (10.12, 30.38)
+rx spacing ms (6.37, 27.2) over 30ms 68 max 137.4
+elapsed spacing ms (6.28, 25.73) over 30ms 64 max 137.09
+active mapped,total 470 487 abs>40 16 both <=30ms video & <=40ms AV 0
+quiet mapped,total 24 24 abs>40 14 both <=30ms video & <=40ms AV 0
+stage 2 output/capacity/burst Counter({('1', '1440', '0'): 30})
+target frames Counter({4320: 30}) depth (7.0, 12) peak write ms 0.85349
+maxima (full phase) {'under': 3, 'fallback': 1, 'pcmdrops': 0, 'dropped': 0, 'late': 0, 'lost': 24}
+observed xrun changes [(0.53, '0'), (3.07, '1'), (7.6, '2'), (9.61, '3')]
+hardware samples 354 rx to decoded (11.25, 96.84) queued to writer (73.5, 113.63) writer to predicted speaker (52.66, 54.64) total (142.45, 178.25)
+all PCM 1477 rx to decode (10.57, 26.48)
+rx spacing ms (7.08, 24.68) over 30ms 62 max 137.38
+elapsed spacing ms (7.09, 22.85) over 30ms 59 max 137.9
+active mapped,total 409 413 abs>40 51 both <=30ms video & <=40ms AV 1
+quiet mapped,total 12 20 abs>40 0 both <=30ms video & <=40ms AV 0
+stage 3 output/capacity/burst Counter({('1', '1440', '0'): 30})
+target frames Counter({4320: 30}) depth (11.0, 14) peak write ms 1.044792
+maxima (full phase) {'under': 0, 'fallback': 1, 'pcmdrops': 0, 'dropped': 0, 'late': 0, 'lost': 0}
+observed xrun changes [(0.53, '0')]
+hardware samples 363 rx to decoded (10.02, 43.12) queued to writer (120.12, 132.69) writer to predicted speaker (52.54, 54.57) total (186.01, 196.13)
+all PCM 1492 rx to decode (9.67, 27.81)
+rx spacing ms (6.76, 25.4) over 30ms 65 max 154.55
+elapsed spacing ms (6.62, 23.67) over 30ms 65 max 155.57
+active mapped,total 455 479 abs>40 453 both <=30ms video & <=40ms AV 1
+quiet mapped,total 26 26 abs>40 0 both <=30ms video & <=40ms AV 0

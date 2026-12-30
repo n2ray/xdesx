@@ -1,0 +1,13 @@
+run 1
+stage 0 src/dec/SF unique 642 641 616 peak2s 59.0 59.5 57.0 RX-decode 17.04/29.26 RX-present 34.55/47.80 SF wait 16.86/26.73 rollback 0 inputs 8 last frame s 13.2
+audio cap ['9600'] playing observed False max underrun/lost/late/drop counters 0 0 0 0
+run 2
+stage 0 src/dec/SF unique 472 472 428 peak2s 58.0 58.5 57.5 RX-decode 14.61/25.60 RX-present 30.64/42.36 SF wait 16.42/23.61 rollback 0 inputs 4 last frame s 16.9
+audio cap ['9600'] playing observed False max underrun/lost/late/drop counters 0 49 0 43
+run 3
+stage 0 src/dec/SF unique 440 439 439 peak2s 27.0 26.0 26.0 RX-decode 266.88/280.60 RX-present 281.19/296.97 SF wait 14.12/19.01 rollback 0 inputs 0 last frame s 20.0
+audio cap ['9600'] playing observed True max underrun/lost/late/drop counters 0 52 0 0
+stage 1 src/dec/SF unique 528 498 498 peak2s 55.5 49.0 49.0 RX-decode 258.81/272.67 RX-present 273.85/288.55 SF wait 15.47/18.08 rollback 0 inputs 182 last frame s 20.0
+audio cap ['3840'] playing observed True max underrun/lost/late/drop counters 0 64 0 0
+stage 2 src/dec/SF unique 636 633 545 peak2s 55.0 55.0 42.5 RX-decode 8.14/170.67 RX-present 26.00/187.98 SF wait 16.01/18.78 rollback 0 inputs 1614 last frame s 20.2
+audio cap ['3840', '5760', '7680', '9600'] playing observed True max underrun/lost/late/drop counters 9 83 0 0

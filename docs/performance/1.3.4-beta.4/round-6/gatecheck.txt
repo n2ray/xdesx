@@ -1,0 +1,9 @@
+AWDL down event bracket (36647.714583, 1) (36901.194625, 0) last down ms 71953.800791
+on 1000 36397.714583 n=1319 rtt=(7.24, 90.49) max=102.82 rtt>50=260 rxgaps>80=135
+pilot 133 last gaps and durations [(35663.7, 101.4), (35856.1, 97.8), (36182.9, 97.4)]
+wire 126 last gaps and durations [(35333.9, 99.7), (35662.2, 97.0), (35856.2, 97.6)]
+off 37151.194625 71953.800791 n=1288 rtt=(5.16, 8.55) max=14.76 rtt>50=0 rxgaps>80=0
+pilot 1 last gaps and durations [(41352.8, 83.6)]
+wire 2 last gaps and durations [(41352.7, 83.4), (54033.6, 1633.5)]
+Mac transmit timer (10.0, 11.94)
+max transmit interval 47.89749999999992

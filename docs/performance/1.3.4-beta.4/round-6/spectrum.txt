@@ -1,0 +1,4 @@
+baseline mac 0 1000000.0 n 640 peak_ms 524.25 score at 524.288 0.3835 median score 0.0021
+live mac 2 34 n 1191 peak_ms 524.25 score at 524.288 0.3552 median score 0.0007
+live mac 39 71 n 1184 peak_ms 511.75 score at 524.288 0.002 median score 0.0026
+restored mac 0 1000000.0 n 640 peak_ms 524.25 score at 524.288 0.3464 median score 0.0014

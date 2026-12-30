@@ -1,0 +1,17 @@
+0 audio counters [(0.25, '9600', '0', '14', 'true'), (3.3, '9600', '0', '15', 'true'), (3.81, '9600', '0', '16', 'true'), (14.92, '9600', '0', '19', 'true')] final (14.92, '9600', '0', '19', 'true')
+over40(s,count) [(3, 29), (4, 40), (5, 38), (6, 41), (7, 39), (8, 42), (9, 40), (10, 36), (11, 41), (12, 42), (13, 43), (14, 23), (15, 19)]
+ticks min 400 same timestamp 0 at 24kHz below400 0
+input free 51 mapped 536
+1 audio counters [(0.55, '3840', '0', '0', 'false'), (2.07, '3840', '0', '0', 'true'), (15.27, '3840', '0', '5', 'true'), (15.77, '5760', '1', '5', 'true')] final (15.77, '5760', '1', '5', 'true')
+over40(s,count) [(3, 7), (16, 7)]
+ticks min 400 same timestamp 0 at 24kHz below400 0
+input free 60 mapped 565
+2 audio counters [(0.53, '1920', '0', '0', 'false'), (2.04, '2880', '2', '0', 'true'), (2.56, '3840', '4', '0', 'true'), (3.06, '5760', '6', '0', 'true'), (4.56, '7680', '7', '0', 'true')] final (4.56, '7680', '7', '0', 'true')
+over40(s,count) [(3, 9), (4, 8)]
+ticks min 400 same timestamp 0 at 24kHz below400 0
+input free 83 mapped 584
+3 audio counters [(0.14, '9600', '8', '0', 'false'), (0.64, '9600', '8', '3', 'true')] final (0.64, '9600', '8', '3', 'true')
+over40(s,count) [(3, 4), (4, 38), (5, 39), (6, 43), (7, 40), (8, 41), (9, 40), (10, 39), (11, 43), (12, 45), (13, 33), (14, 22), (15, 7)]
+ticks min 400 same timestamp 0 at 24kHz below400 0
+input free 57 mapped 511
+mode samples 143

@@ -1,0 +1,5 @@
+0-begin Counter({'status=0 matches=1 current=60.0 modes=[60.0]': 35})
+1-begin Counter({'status=0 matches=1 current=60.0 modes=[60.0]': 36})
+2-begin Counter({'status=0 matches=1 current=60.0 modes=[60.0]': 35})
+3-begin Counter({'status=0 matches=1 current=60.0 modes=[60.0]': 36})
+3-end Counter()

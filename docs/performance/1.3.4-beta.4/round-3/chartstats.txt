@@ -1,0 +1,18 @@
+0 in out callback sf matches unique 359 359 359 359 148
+rx core unique 300 FPS 60.26 spacing (1.23, 81.74) peak 65.0
+decoded core unique 300 FPS 60.8 spacing (0.95, 80.99) peak 67.5
+callback core unique 300 FPS 60.8 spacing (0.95, 80.99) peak 67.5
+SF core unique 124 FPS 25.03 spacing (41.65, 91.64) peak 26.5
+SF minus rx (231.04, 311.58)
+complete unit rx to output (224.99, 331.77)
+output to SF (16.48, 38.95)
+newer units at output (15.0, 17)
+1 in out callback sf matches unique 720 720 720 719 286
+rx core unique 600 FPS 120.32 spacing (1.07, 51.8) peak 131.5
+decoded core unique 600 FPS 120.27 spacing (0.79, 52.61) peak 130.0
+callback core unique 600 FPS 120.27 spacing (0.79, 52.61) peak 130.0
+SF core unique 238 FPS 47.58 spacing (8.33, 49.98) peak 50.5
+SF minus rx (132.42, 179.21)
+complete unit rx to output (115.38, 167.12)
+output to SF (19.48, 41.3)
+newer units at output (16.0, 19)

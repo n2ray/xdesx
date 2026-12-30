@@ -1,0 +1,3 @@
+submitted=1073 encoded=1073 failed=false
+Mac encoder stdout, target 60 count 299 spacing (16.59, 19.67)
+Mac encoder stdout, target 120 count 600 spacing (8.31, 9.48)

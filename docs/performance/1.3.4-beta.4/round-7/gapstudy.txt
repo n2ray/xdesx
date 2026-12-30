@@ -1,0 +1,49 @@
+host tx count,spacing ms,max 7221 (9.97, 11.99) 18.42425
+stage 0 N,median/p95 interval,max,>80ms
+app (1492, (8.15, 18.59), 109.54, 57) kernel (1492, (8.17, 18.53), 109.4, 57) video (753, (15.92, 95.99), 134.54, 57)
+pilot (1492, (7.63, 18.75), 108.25, 57) pilotKernel (1492, (7.64, 18.75), 107.92, 57)
+rx minus kernel (0.09, 0.4) invalid Counter()
+two-gap interval (524.11, 535.46) no video 41
+kernel eligible 57 none in center 60% 57 other frames within gaps (0, 0)
+pilot eligible 57 none in center 60% 57 other frames within gaps (0, 1)
+pilotKernel eligible 57 none in center 60% 57 other frames within gaps (0, 1)
+pilot observed delay above minimum (ms) (5.75, 84.54)
+SF paused polls 10 app gaps 17 pilot gaps 17
+SF running polls 9 app gaps 18 pilot gaps 18
+audio backend Counter({'legacy': 30}) maxima {'callbacks': 0, 'shortages': 0, 'padding': 0, 'under': 0, 'pcmdrops': 0, 'removed': 0, 'samples': 0, 'fallback': 0}
+stage 1 N,median/p95 interval,max,>80ms
+app (1500, (7.66, 23.87), 109.84, 57) kernel (1500, (7.66, 23.87), 109.76, 57) video (787, (15.33, 94.19), 136.53, 58)
+pilot (1500, (7.39, 22.41), 111.32, 56) pilotKernel (1500, (7.37, 22.48), 111.27, 55)
+rx minus kernel (0.08, 0.42) invalid Counter()
+two-gap interval (524.75, 539.35) no video 34
+kernel eligible 57 none in center 60% 57 other frames within gaps (0, 0)
+pilot eligible 57 none in center 60% 57 other frames within gaps (0, 1)
+pilotKernel eligible 57 none in center 60% 57 other frames within gaps (0, 1)
+pilot observed delay above minimum (ms) (9.12, 84.86)
+SF paused polls 8 app gaps 17 pilot gaps 17
+SF running polls 9 app gaps 17 pilot gaps 16
+audio backend Counter({'2': 30}) maxima {'callbacks': 4233, 'shortages': 2, 'padding': 2112, 'under': 3, 'pcmdrops': 0, 'removed': 0, 'samples': 764160, 'fallback': 0}
+stage 2 N,median/p95 interval,max,>80ms
+app (1498, (7.64, 20.41), 105.73, 56) kernel (1498, (7.67, 20.43), 105.74, 56) video (748, (15.72, 99.38), 136.4, 57)
+pilot (1498, (7.68, 19.07), 104.3, 56) pilotKernel (1498, (7.68, 19.1), 104.31, 56)
+rx minus kernel (0.09, 0.4) invalid Counter()
+two-gap interval (524.98, 541.7) no video 41
+kernel eligible 56 none in center 60% 56 other frames within gaps (0.0, 0)
+pilot eligible 56 none in center 60% 56 other frames within gaps (0.0, 1)
+pilotKernel eligible 56 none in center 60% 56 other frames within gaps (0.0, 1)
+pilot observed delay above minimum (ms) (6.29, 84.13)
+SF paused polls 10 app gaps 17 pilot gaps 17
+SF running polls 10 app gaps 18 pilot gaps 18
+audio backend Counter({'2': 30}) maxima {'callbacks': 4230, 'shortages': 1, 'padding': 480, 'under': 1, 'pcmdrops': 0, 'removed': 0, 'samples': 764640, 'fallback': 0}
+stage 3 N,median/p95 interval,max,>80ms
+app (1488, (7.44, 19.7), 149.75, 57) kernel (1488, (7.46, 19.75), 149.67, 57) video (749, (15.86, 97.58), 153.67, 57)
+pilot (1489, (7.25, 20.17), 149.78, 57) pilotKernel (1489, (7.3, 20.2), 149.72, 57)
+rx minus kernel (0.1, 0.52) invalid Counter()
+two-gap interval (524.67, 530.96) no video 41
+kernel eligible 57 none in center 60% 57 other frames within gaps (0, 0)
+pilot eligible 57 none in center 60% 57 other frames within gaps (0, 0)
+pilotKernel eligible 57 none in center 60% 57 other frames within gaps (0, 0)
+pilot observed delay above minimum (ms) (5.3, 84.53)
+SF paused polls 9 app gaps 17 pilot gaps 17
+SF running polls 10 app gaps 17 pilot gaps 17
+audio backend Counter({'2': 30}) maxima {'callbacks': 4235, 'shortages': 4, 'padding': 2976, 'under': 4, 'pcmdrops': 0, 'removed': 582, 'samples': 763680, 'fallback': 0}

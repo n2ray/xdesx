@@ -1,0 +1,21 @@
+0 audio_kernel >80 56 pilot_kernel >80 56 overlap >40ms 56 overlap ms (96.06, 107.4)
+1 audio_kernel >80 56 pilot_kernel >80 56 overlap >40ms 56 overlap ms (94.8, 102.83)
+2 audio_kernel >80 1 pilot_kernel >80 1 overlap >40ms 1 overlap ms (83.39, 83.39)
+3 audio_kernel >80 0 pilot_kernel >80 0 overlap >40ms 0 overlap ms None
+absolute gap end difference (0.14, 3.56)
+offset -15 ms inactivity ratios (n, no RX updates)
+0 113 94
+-110 113 0
+110 113 0
+offset 0 ms inactivity ratios (n, no RX updates)
+0 113 112
+-110 113 0
+110 113 0
+offset 15 ms inactivity ratios (n, no RX updates)
+0 113 83
+-110 113 0
+110 113 0
+0 last counters [('callbacks', ''), ('shortages', ''), ('under', '0'), ('padding', ''), ('removed', ''), ('samples', ''), ('fallback', ''), ('lost', '150'), ('pcmdrops', '')]
+1 last counters [('callbacks', '4240'), ('shortages', '3'), ('under', '3'), ('padding', '1824'), ('removed', '0'), ('samples', '765600'), ('fallback', '0'), ('lost', '0'), ('pcmdrops', '0')]
+2 last counters [('callbacks', '4249'), ('shortages', '1'), ('under', '1'), ('padding', '4128'), ('removed', '3056'), ('samples', '768000'), ('fallback', '0'), ('lost', '2'), ('pcmdrops', '0')]
+3 last counters [('callbacks', '4238'), ('shortages', '0'), ('under', '0'), ('padding', '0'), ('removed', '0'), ('samples', '766560'), ('fallback', '0'), ('lost', '0'), ('pcmdrops', '0')]

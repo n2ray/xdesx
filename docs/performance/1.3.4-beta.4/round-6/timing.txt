@@ -1,0 +1,20 @@
+stage 0 timings 234 actual thresholds [9600]
+elapsed minus rx (48.61, 105.11)
+due minus elapsed (221.52, 224.56)
+due minus rx (269.75, 272.3)
+projected audio arrival after image (approx) 790 (-0.44, 14.0)
+stage 1 timings 363 actual thresholds [4320]
+elapsed minus rx (104.77, 109.8)
+due minus elapsed (50.44, 52.62)
+due minus rx (156.05, 159.21)
+projected audio arrival after image (approx) 800 (4.19, 18.23)
+stage 2 timings 334 actual thresholds [2400, 3360, 3840, 4320]
+elapsed minus rx (64.42, 120.91)
+due minus elapsed (50.51, 52.3)
+due minus rx (114.29, 171.46)
+projected audio arrival after image (approx) 809 (6.29, 17.87)
+stage 3 timings 363 actual thresholds [2400, 2880]
+elapsed minus rx (54.99, 59.21)
+due minus elapsed (38.48, 40.46)
+due minus rx (93.98, 97.03)
+projected audio arrival after image (approx) 825 (4.98, 19.75)

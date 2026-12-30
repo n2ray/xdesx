@@ -1,0 +1,28 @@
+stage 0 window 15.0 switch [] rollback []
+source/codec/matched/unique 491 490 368 305 peak2 51.5 40.0 sizes {('768', '784')} input 2143 proven False
+audio samples 36 active 36 cap [9600] under/lost/drop maxima 8 117 0 queue p50/p95 (2.5, 5)
+RTP clock 24000 frame step (16.67, 50.0) under 12ms 0 of 490
+all 490 305 decode,compose,present (7.41, 168.43) (15.78, 24.47) (23.58, 192.88) mapped 305 AV signed/abs (-241.23, 22.09) (241.23, 268.18)
+quiet 54 49 decode,compose,present (163.84, 287.42) (16.18, 18.93) (181.68, 300.1) mapped 49 AV signed/abs (21.8, 22.09) (21.84, 38.5)
+active 406 226 decode,compose,present (6.31, 18.94) (15.39, 25.07) (21.56, 38.38) mapped 226 AV signed/abs (-258.28, -87.31) (258.28, 268.29)
+stage 1 window 15.0 switch [('1765', '1', 'hevc')] rollback []
+source/codec/matched/unique 495 490 351 347 peak2 52.5 51.5 sizes {('768', '784')} input 1712 proven False
+audio samples 35 active 32 cap [0, 384] under/lost/drop maxima 7 21 0 queue p50/p95 (0, 3)
+RTP clock 24000 frame step (16.67, 50.0) under 12ms 0 of 476
+all 490 347 decode,compose,present (138.29, 160.25) (13.66, 19.06) (156.31, 181.56) mapped 332 AV signed/abs (-1.19, 7.36) (3.97, 65.22)
+quiet 140 125 decode,compose,present (130.92, 174.08) (13.83, 19.25) (148.87, 187.0) mapped 110 AV signed/abs (0.87, 9.21) (1.31, 56.81)
+active 340 213 decode,compose,present (141.27, 155.35) (13.42, 18.96) (159.83, 174.13) mapped 213 AV signed/abs (-2.49, 3.93) (4.0, 21.12)
+stage 2 window 15.0 switch [('1627', '2', 'hevc')] rollback []
+source/codec/matched/unique 540 534 475 471 peak2 53.0 51.5 sizes {('768', '784')} input 2267 proven False
+audio samples 35 active 32 cap [0, 384] under/lost/drop maxima 3 19 0 queue p50/p95 (0, 2)
+RTP clock 24000.0 frame step (16.67, 50.0) under 12ms 0 of 525
+all 534 471 decode,compose,present (169.17, 181.62) (15.33, 18.53) (185.65, 195.07) mapped 461 AV signed/abs (-0.37, 3.57) (0.78, 5.85)
+quiet 113 50 decode,compose,present (124.85, 182.97) (15.89, 21.91) (94.59, 180.18) mapped 40 AV signed/abs (-2.41, 6.15) (6.09, 102.32)
+active 421 421 decode,compose,present (171.3, 181.24) (15.27, 18.05) (186.62, 195.1) mapped 421 AV signed/abs (-0.35, 3.26) (0.58, 4.75)
+stage 3 window 15.0 switch [('1629', '3', 'hevc')] rollback []
+source/codec/matched/unique 475 472 363 331 peak2 52.5 41.5 sizes {('768', '784')} input 1395 proven False
+audio samples 35 active 32 cap [0, 384] under/lost/drop maxima 4 11 0 queue p50/p95 (0, 1)
+RTP clock 24000.0 frame step (33.33, 50.0) under 12ms 0 of 461
+all 472 331 decode,compose,present (13.12, 168.61) (14.88, 19.38) (31.24, 184.17) mapped 321 AV signed/abs (-109.42, 5.34) (109.42, 162.94)
+quiet 164 123 decode,compose,present (135.77, 171.94) (15.34, 19.31) (137.92, 185.82) mapped 113 AV signed/abs (2.54, 5.55) (5.28, 118.15)
+active 268 169 decode,compose,present (8.44, 22.96) (14.71, 19.11) (23.7, 37.77) mapped 169 AV signed/abs (-154.32, -79.53) (154.32, 163.13)

@@ -1,0 +1,7 @@
+20 exclusive disconnection / shared and AudioTrack recovery tests OK
+trace 1 variant B n 1630 writer-wait 97.72/104.89 rx-to-callback 132.83/136.48 gaps 3 fill_ms 94.00 schedule 0.56/3.44
+trace 1 variant C n 1630 writer-wait 94.66/102.01 rx-to-callback 129.85/133.49 gaps 3 fill_ms 86.00 schedule 0.56/3.44
+trace 2 variant B n 1635 writer-wait 89.90/99.23 rx-to-callback 125.67/130.60 gaps 2 fill_ms 114.00 schedule 1.29/4.58
+trace 2 variant C n 1635 writer-wait 40.29/48.85 rx-to-callback 75.60/80.60 gaps 4 fill_ms 64.00 schedule 1.29/4.58
+trace 3 variant B n 1638 writer-wait 33.95/41.60 rx-to-callback 68.90/72.03 gaps 1 fill_ms 32.00 schedule 1.42/5.27
+trace 3 variant C n 1638 writer-wait 55.43/66.34 rx-to-callback 91.89/97.40 gaps 4 fill_ms 50.00 schedule 1.42/5.27

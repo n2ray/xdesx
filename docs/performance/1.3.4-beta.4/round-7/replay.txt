@@ -1,0 +1,6 @@
+trace 1 variant B n 1630 writer-wait 98.06/105.29 rx-to-callback 133.13/136.78 gaps 3 fill_ms 94.00 schedule 0.64/3.41
+trace 1 variant C n 1630 writer-wait 94.96/102.27 rx-to-callback 130.07/133.72 gaps 3 fill_ms 86.00 schedule 0.64/3.41
+trace 2 variant B n 1635 writer-wait 90.89/100.13 rx-to-callback 126.87/131.81 gaps 2 fill_ms 114.00 schedule 1.08/3.93
+trace 2 variant C n 1635 writer-wait 53.07/61.69 rx-to-callback 76.81/81.81 gaps 3 fill_ms 64.00 schedule 1.08/3.93
+trace 3 variant B n 1638 writer-wait 29.41/36.92 rx-to-callback 64.84/67.98 gaps 1 fill_ms 28.00 schedule 1.12/4.24
+trace 3 variant C n 1638 writer-wait 24.68/39.74 rx-to-callback 45.83/60.66 gaps 1 fill_ms 14.00 schedule 1.12/4.24

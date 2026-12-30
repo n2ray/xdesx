@@ -1,0 +1,36 @@
+gateway Mac uniform windows
+mac session n=2585 rtt=(7.16, 86.26) max=107.22 rtt>50=510 rxgaps>80=275 peak=524.30 two-gap interval=(524.48, 531.07) tx intervals=(27.95, 30.13)
+phone session n=359 rtt=(2.68, 6.49) max=44.90 rtt>50=0
+interface transitions [(0.015, 1)]
+stage 0 offset -0.183 AWDL Counter({1: 58})
+Mac gateway n=534 rtt=(7.11, 85.59) max=98.78 rtt>50=105 rxgaps>80=57
+phone gateway n=74 rtt=(2.94, 5.69) max=13.40 rtt>50=0
+wire N 1492 gap ms (8.17, 18.53) max 109.4 over80 57
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 57 57 28
+pilot N 1492 gap ms (7.64, 18.75) max 107.92 over80 57
+pilot variable transit ms (5.7, 84.33) p99 92.64
+backend,burst,short option Counter({('legacy', '', ''): 30}) target Counter({'9600': 30})
+stage 1 offset 17.819 AWDL Counter({1: 58})
+Mac gateway n=539 rtt=(7.3, 83.52) max=100.26 rtt>50=104 rxgaps>80=57
+phone gateway n=74 rtt=(2.62, 5.51) max=10.00 rtt>50=0
+wire N 1500 gap ms (7.66, 23.87) max 109.76 over80 57
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 57 54 29
+pilot N 1500 gap ms (7.37, 22.48) max 111.27 over80 55
+pilot variable transit ms (9.15, 84.37) p99 92.8
+backend,burst,short option Counter({('2', '192', 'true'): 30}) target Counter({'4320': 30})
+stage 2 offset 35.93 AWDL Counter({1: 58})
+Mac gateway n=535 rtt=(7.51, 87.25) max=99.86 rtt>50=103 rxgaps>80=57
+phone gateway n=74 rtt=(2.65, 5.76) max=13.70 rtt>50=0
+wire N 1498 gap ms (7.67, 20.43) max 105.74 over80 56
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 56 56 28
+pilot N 1498 gap ms (7.68, 19.1) max 104.31 over80 56
+pilot variable transit ms (6.37, 84.05) p99 93.4
+backend,burst,short option Counter({('2', '192', 'true'): 30}) target Counter({'1440': 30})
+stage 3 offset 53.989 AWDL Counter({1: 57})
+Mac gateway n=537 rtt=(7.07, 87.72) max=100.58 rtt>50=108 rxgaps>80=57
+phone gateway n=74 rtt=(2.65, 8.11) max=44.90 rtt>50=0
+wire N 1488 gap ms (7.46, 19.75) max 149.67 over80 57
+gateway RTT >40ms responses near audio gap, shifted -110ms and +110ms 57 57 29
+pilot N 1489 gap ms (7.3, 20.2) max 149.72 over80 57
+pilot variable transit ms (5.93, 85.01) p99 93.32
+backend,burst,short option Counter({('2', '192', 'true'): 30}) target Counter({'1440': 30})

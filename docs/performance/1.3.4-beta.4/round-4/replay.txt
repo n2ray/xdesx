@@ -1,0 +1,15 @@
+1 received with timestamp 1479 unstamped/absent 16
+rx median/p95/p99/max ms 0.0 77.23 93.43 120.07
+late counts by budget ms [(20, 496), (30, 424), (40, 354), (50, 282), (60, 209), (80, 55), (100, 10), (120, 1), (150, 0)]
+decoded median/p95/p99/max ms 14.09 90.69 110.75 132.38
+late counts by budget ms [(20, 631), (30, 528), (40, 455), (50, 386), (60, 316), (80, 166), (100, 26), (120, 7), (150, 0)]
+2 received with timestamp 1477 unstamped/absent 24
+rx median/p95/p99/max ms 0.0 77.13 90.33 128.24
+late counts by budget ms [(20, 502), (30, 419), (40, 338), (50, 268), (60, 205), (80, 55), (100, 8), (120, 2), (150, 0)]
+decoded median/p95/p99/max ms 14.6 90.79 104.06 145.26
+late counts by budget ms [(20, 630), (30, 532), (40, 456), (50, 373), (60, 297), (80, 156), (100, 22), (120, 6), (150, 0)]
+3 received with timestamp 1492 unstamped/absent 0
+rx median/p95/p99/max ms -0.0 77.94 98.46 141.94
+late counts by budget ms [(20, 530), (30, 454), (40, 375), (50, 298), (60, 211), (80, 55), (100, 14), (120, 4), (150, 0)]
+decoded median/p95/p99/max ms 13.97 90.88 111.79 154.98
+late counts by budget ms [(20, 643), (30, 556), (40, 473), (50, 397), (60, 325), (80, 161), (100, 26), (120, 9), (150, 1)]

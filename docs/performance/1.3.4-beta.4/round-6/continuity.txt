@@ -1,0 +1,8 @@
+0 active 447 interval (16.66, 99.97) interval>80 39 rx excess (11.04, 69.67) present relative to RTP (variable plus local) (33.92, 91.93)
+media span 14766.67 rx span 14703.45 backsteps 0
+1 active 526 interval (16.66, 99.97) interval>80 47 rx excess (10.06, 68.36) present relative to RTP (variable plus local) (36.08, 94.38)
+media span 14883.33 rx span 14884.67 backsteps 0
+2 active 605 interval (16.66, 33.33) interval>80 2 rx excess (12.16, 22.71) present relative to RTP (variable plus local) (40.5, 50.9)
+media span 14916.67 rx span 14914.9 backsteps 0
+3 active 564 interval (16.66, 33.33) interval>80 0 rx excess (11.5, 19.53) present relative to RTP (variable plus local) (37.26, 53.05)
+media span 14950.0 rx span 14938.18 backsteps 0

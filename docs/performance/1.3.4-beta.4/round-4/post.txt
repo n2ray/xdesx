@@ -1,0 +1,2 @@
+post-run existing audio timing records 241
+window 1 n 241 seconds 2.301 spacing (2.92, 22.27) over80 8 max 202.73

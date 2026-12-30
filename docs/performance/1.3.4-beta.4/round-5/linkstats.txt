@@ -1,0 +1,8 @@
+awdl0 6147 duration 73493 samples ms (12.3, 12.73)
+rx changes 0 interval None
+tx changes 0 interval None
+en1 6147 duration 73493 samples ms (12.3, 12.73)
+rx changes 3205 interval (12.59, 96.07)
+pilot long gaps 274 counter active in center 28
+tx changes 6143 interval (12.3, 12.73)
+pilot long gaps 274 counter active in center 274

@@ -1,0 +1,31 @@
+312 simulations, matched FIFO order, identical missing samples for 384 and 960 with timely refills
+trace 1 initial delay ms -> total padding range ms then steady padding ms
+20 110.0 110.0 0.0 0.0
+40 90.0 90.0 0.0 0.0
+60 70.0 70.0 0.0 0.0
+80 50.0 50.0 0.0 0.0
+100 30.0 30.0 0.0 0.0
+110 18.0 22.0 0.0 0.0
+120 10.0 10.0 0.0 0.0
+130 0.0 2.0 0.0 0.0
+140 0.0 0.0 0.0 0.0
+trace 2 initial delay ms -> total padding range ms then steady padding ms
+20 76.0 76.0 54.0 58.0
+40 56.0 56.0 54.0 56.0
+60 36.0 36.0 36.0 36.0
+80 16.0 16.0 16.0 16.0
+100 0.0 0.0 0.0 0.0
+110 0.0 0.0 0.0 0.0
+120 0.0 0.0 0.0 0.0
+130 0.0 0.0 0.0 0.0
+140 0.0 0.0 0.0 0.0
+trace 3 initial delay ms -> total padding range ms then steady padding ms
+20 32.0 36.0 12.0 16.0
+40 12.0 16.0 12.0 16.0
+60 0.0 0.0 0.0 0.0
+80 0.0 0.0 0.0 0.0
+100 0.0 0.0 0.0 0.0
+110 0.0 0.0 0.0 0.0
+120 0.0 0.0 0.0 0.0
+130 0.0 0.0 0.0 0.0
+140 0.0 0.0 0.0 0.0
