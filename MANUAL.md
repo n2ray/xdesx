@@ -21,7 +21,7 @@ On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebo
 
 If xdesx cannot find a wireless debugging connection port, it keeps your pairing. Switch to another Wi-Fi network and tap **Retry wireless activation**. If Shizuku is running, tap **Use Shizuku instead** to grant access. When Shizuku is already authorized and running, xdesx can use it directly.
 
-**Upgrading to 1.3.3.** Save your work first. Install over the existing app to keep your data and Ubuntu environment. The current desktop session ends. Open xdesx once from the phone’s home screen afterwards. The input service normally switches to the new version without pairing again. If your Android receiver is older than 1.2.0, update it separately to sync scrolling preferences. The open platform is off by default. See section 6.
+**Upgrading to 1.3.4.** Save your work first. Install over the existing app to keep your data and Ubuntu environment. The current desktop session ends. Open xdesx once from the phone’s home screen afterwards. The input service normally switches to the new version without pairing again. If your Android receiver is older than 1.2.0, update it separately to sync scrolling preferences. The open platform is off by default. See section 6.
 
 **Updates.** Open **More → Check for updates → Download and install** when an update is available. Confirm the Android prompt. The first time, allow xdesx to install apps. By default, xdesx checks at most once a day when opened and notifies you once per release. Turn off **Check once a day** on the same page to check manually.
 
@@ -142,6 +142,8 @@ Install only software you trust. Linux programs share a user account, display an
 2. Open **X → Other devices → Mac Screen Sharing**. Choose **Add a Mac**, enter a device name, the Mac’s network address and account, and save.
 3. Click **Connect** beside the saved Mac and sign in when prompted. Use a low-latency network. If another High Performance session is active, end it first.
 
+**Optional low-latency mode.** On the phone, open **More → Display & recovery** and scroll down to **Mac screen sharing experiments**. Turn on **Adaptive audio and low-latency input**, then disconnect and reconnect to the Mac. This mode prioritizes input and is off by default. If audio breaks up or lags, turn it off and reconnect. The two 120 Hz requests are independent. The Mac may still send only 60 fps.
+
 ![Mac Screen Sharing setup instructions and Add a Mac button before connecting](docs/img/xdesx-mac.png)
 
 ## 6. Let an agent work Android apps
@@ -152,7 +154,7 @@ The **open platform** lets an AI agent or a script in Ubuntu work the Android ap
 
 1. On the phone, open **More → Open platform** and turn on **Enable open platform**. It is connected once the status says **Ready**.
 2. Tap **Allowed apps** and add the apps an agent may work. While the list is empty, an agent can work no Android app.
-3. Run `xdesx status` in an Ubuntu terminal. An answer like `{"apps":1}` means it works. The number counts the allowed apps.
+3. Run all `xdesx` commands as the Ubuntu desktop user, `xdesk`. Over SSH, check with `id -un`. If it prints `root`, switch users with `su - xdesk`. Then run `xdesx status`. An answer like `{"apps":1}` means it works. The number counts the allowed apps.
 4. Give your agent the [xdesx skill](skills/xdesx/SKILL.md), once. Tell it “Install the xdesx skill from https://github.com/n2ray/xdesx”, or run this command on the system the agent runs on (needs Node.js 22.20 or later):
 
    ```bash
@@ -207,7 +209,8 @@ Turning the switch off stops work in progress and keeps the list. Read [the open
 | The receiver is missing | Keep the receiver open. Check that the network allows devices to reach one another and try **Enter address**. |
 | Mac login fails | Check the Mac model, macOS version, allowed account and existing High Performance sessions. |
 | The open platform stays on **Connecting** | Check that the built-in Ubuntu is installed, and check the wireless debugging service under **More → Connection & Permissions**. It cannot connect with Shizuku alone. |
-| `xdesx` answers `ANDROID_OFFLINE` or `PLATFORM_OFF` | Open xdesx once and check that **More → Open platform** is on and says **Ready**. |
+| `ANDROID_OFFLINE` | Check `id -un`. If it prints `root`, try `su - xdesk -c 'xdesx status'`. If `xdesk` also reports offline, open xdesx, check wireless debugging and look for **Ready** under **More → Open platform**. |
+| `PLATFORM_OFF` | The open platform is disabled. To use it, turn it on under **More → Open platform**. |
 | An app has no sound after a session | Turn the switch in **More → Open platform** off and on again and wait for **Ready**. When xdesx connects, it undoes a mute that was left behind. |
 | A Linux file dialog fails to open | See the [file chooser and graphics workarounds](COMPATIBILITY.md) before considering a reset. |
 

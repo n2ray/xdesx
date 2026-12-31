@@ -1,13 +1,15 @@
 ---
 name: xdesx
-description: Work Android apps on the user's phone from the built-in Ubuntu of xdesx (or over SSH into it) with the xdesx command. The app runs on a hidden, muted screen, so the user keeps using the phone or the desktop meanwhile. Use it to read or operate an allowlisted Android app, to hand a finished Android app or Linux file over to the user on the xdesx desktop, or to pass a Linux file to Android.
+description: Work Android apps on the user's phone as the desktop user (xdesk) in the built-in Ubuntu of xdesx, locally or over SSH with the xdesx command. The app runs on a hidden, muted screen, so the user keeps using the phone or the desktop meanwhile. Use it to read or operate an allowlisted Android app, to hand a finished Android app or Linux file over to the user on the xdesx desktop, or to pass a Linux file to Android.
 ---
 
 # xdesx
 
-每条命令输出一行 JSON，失败时含 `error` 并以非零退出。完整用法见 `xdesx --help`。
+## 先确认 Ubuntu 用户
 
-命令在手机的内置 Ubuntu 里，在电脑上工作时通过 SSH 到那里运行。本文可能比手机上的 xdesx 新，命令对不上时以 `xdesx --help` 和那里的 `/usr/local/share/xdesx/SKILL.md` 为准。
+在手机内置 Ubuntu 里用**桌面用户 `xdesk`** 运行所有 `xdesx` 命令。从电脑连接时，用 `xdesk` 登录 SSH。先运行 `id -un` 确认身份。连接配置保存在桌面用户的主目录，直接用 `root` 或 `sudo xdesx` 可能得到 `ANDROID_OFFLINE`。
+
+如果 SSH 已用 `root` 登录，可运行 `su - xdesk -c 'xdesx status'` 检查连接。返回 `{"apps":11}` 这样的结果表示已接通，数字是白名单里的应用数，可以为 0。这条命令只切换一次身份，后续操作请先运行 `su - xdesk`，或每次都用 `su - xdesk -c '…'`。
 
 ## 流程
 
@@ -18,6 +20,8 @@ xdesx open com.example.app        # 返回 session 和页面，可加 --url 直�
 xdesx click SESSION 12
 xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 ```
+
+每条命令输出一行 JSON，失败时含 `error` 并以非零退出。用法有出入时，以手机上的 `xdesx --help` 和 `/usr/local/share/xdesx/SKILL.md` 为准。
 
 - 页面是 `rows`：字符串是纯文字，`[编号, "文字", "click,type"]` 是控件，第三项写明能做什么和当前状态（checked、selected、disabled）。`#名称` 是没有文字的图标的内部名。文字里的 `\n` 是原文的换行；列表前的编号和圆点常是画上去的，不在文字里，需要时用 `--image` 核对。有 `truncated` 表示页面太长没有读全，这时不要用 `type` 改写长文字，没读到的部分会丢。
 - 编号在整个会话里不变。每次操作后自动返回新页面，`page` 为 `changes` 时只有新增和变化的行，`same` 是没变的行数，不在 rows 里不代表消失，`gone` 是从画面上消失的行数，没有消失时不写。`rows` 为空也可能只是字号或颜色变了，拿不准就用 `--image` 看。需要全貌时用 `xdesx see SESSION --all`。
@@ -54,7 +58,7 @@ xdesx close SESSION               # 或 xdesx show SESSION 交给用户
 - `OTHER_APP`：前面是系统弹窗或另一个应用，可用 `back` 离开；需要授权或登录时交给用户。
 - `DESKTOP_NOT_RUNNING`：请用户先打开 xdesx 桌面，会话仍保留。
 - `PLATFORM_OFF`：用户关闭了开放平台。需要时请用户在「更多 → 开放平台」打开，不要反复重试。Linux 里的工作不受影响。
-- `ANDROID_OFFLINE`：xdesx 或无线调试服务没有就绪，请用户检查手机。
+- `ANDROID_OFFLINE`：先用 `id -un` 检查身份。如果是 `root`，用 `su - xdesk -c 'xdesx status'` 复查。只有桌面用户也返回此错误时，才请用户打开 xdesx，检查无线调试服务和「更多 → 开放平台」的就绪状态。
 
 ## 规矩
 

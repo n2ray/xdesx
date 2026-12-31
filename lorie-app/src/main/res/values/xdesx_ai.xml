@@ -35,7 +35,7 @@
     <string name="ai_copy">Copy</string>
     <string name="ai_copied">Copied</string>
     <string name="ai_remote">Other computers</string>
-    <string name="ai_ssh">A computer you trust can log in to the built-in Ubuntu over SSH and run the same xdesx commands. It has all rights of that Linux user.</string>
+    <string name="ai_ssh">From a trusted computer, log in to the built-in Ubuntu over SSH and run xdesx commands as the desktop user xdesk. If you logged in as root, run su - xdesk first. SSH access grants all the permissions of the login account.</string>
     <string name="ai_limits">What it can do</string>
     <string name="ai_scope">One app at a time. It runs muted on a screen of its own, never takes the keyboard or the focus, and can move to the xdesx desktop for you to go on with. The list prevents mistakes, it does not stop malicious programs: only run agents you trust.</string>
 </resources>

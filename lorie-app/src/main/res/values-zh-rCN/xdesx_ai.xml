@@ -35,7 +35,7 @@
     <string name="ai_copy">复制</string>
     <string name="ai_copied">已复制</string>
     <string name="ai_remote">外部电脑</string>
-    <string name="ai_ssh">可信电脑可以通过 SSH 登录内置 Ubuntu，运行相同的 xdesx 命令。登录者拥有该 Linux 用户的权限。</string>
+    <string name="ai_ssh">在可信电脑上通过 SSH 登录内置 Ubuntu，用桌面用户 xdesk 运行 xdesx 命令。若已用 root 登录，请先运行 su - xdesk。登录者拥有相应 Linux 用户的全部权限。</string>
     <string name="ai_limits">能做什么</string>
     <string name="ai_scope">每次操作一个应用。应用在静音的独立屏幕上运行，不抢键盘和焦点，完成后可以转到 xdesx 桌面由你接着用。白名单能防止误操作，不能防住恶意程序，请只运行你信任的 Agent。</string>
 </resources>

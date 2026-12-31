@@ -7,7 +7,7 @@
 - Android 14 及以上，内置 Ubuntu 已安装，xdesx 无线调试服务正在运行。仅使用 Shizuku 的配置尚未接入。
 - 手机「更多 → 开放平台」已启用。默认关闭，打开后一直有效，关闭时保留白名单，命令返回 `PLATFORM_OFF`。
 - 要操作的安卓应用在「应用白名单」里。白名单只管安卓应用，空着时仍能用 `status`，也能用 `show 文件` 在桌面上打开 Linux 文件。只支持手机主用户的应用。
-- 条件齐备后自动接通，用 `xdesx status` 确认。
+- 用内置 Ubuntu 桌面用户 `xdesk` 运行 `xdesx status`。通过 SSH 登录后先用 `id -un` 确认身份。连接配置按用户主目录查找，`root` 下的 `ANDROID_OFFLINE` 可能是用户不对。此时用 `su - xdesk -c 'xdesx status'` 复查，后续命令也要以 `xdesk` 运行。
 
 新版 APK 会写入 /usr/local/bin/xdesx 和 /usr/local/share/xdesx/SKILL.md，不改动个人 Agent 配置。脚本只用 Python 3 标准库。
 
