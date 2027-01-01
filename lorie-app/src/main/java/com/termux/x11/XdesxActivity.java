@@ -819,6 +819,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             phoneViewport.cancelGestures();
             pad.cancel();
             padCycle.finish(true);
+            if (games!=null) games.rotated();
         }
         lastPhoneRotation=rotation;
         boolean left=rotation!=Surface.ROTATION_270;
@@ -908,7 +909,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 phone.getState()==Display.STATE_DOZE || phone.getState()==Display.STATE_DOZE_SUSPEND);
         boolean paused=phoneMode && !carActive && (!phoneVisible || screenOff) && output()==null;
         ICmdEntryInterface server=MainActivity.verifiedServer;
-        if (screenOff && games != null) games.release();
+        if (screenOff && games != null) games.pause();
         if (paused) {
             stopWindowCapture();
             if (gamePassthrough) setGame(false);
@@ -1743,7 +1744,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 setRequestedOrientation(wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             }
             syncPhoneImeFocus(wantedRoute());
-        }, () -> controls.quickCapture());
+        }, () -> controls.quickCapture(), () -> phoneResumed && !switching && !isFinishing() && !isDestroyed()
+                && manualIme==null && !controls.showing() && !controls.typing());
         controls=new XdesxPhoneControls(this,column,functionKeys,recorder,new XdesxPhoneControls.Actions() {
             public boolean canPlay(){return gamesAvailable();}
             public boolean playing(){return games.active();}
@@ -1981,11 +1983,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             if (macKeyboardPending) postMacKeyboard();
         } else {
             leavingGameTouch=false;
-            if (games!=null) games.release();
             releasePhoneKeys(-1);
             // A focus handoff can occur mid-drag. Touch still gets UP/CANCEL
             // and onPause releases all devices if the controller goes away.
             if (!phoneImeFocus.lent()) {
+                if (games!=null) games.release();
                 if (pad!=null) pad.cancel();
                 padCycle.finish(true);
                 router.cancelAll();
@@ -2644,6 +2646,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (changed) {
             updateFullscreenGeometry(px,rotated);
             refreshPhoneControls();
+            if (rotated && games!=null) games.rotated();
         }
         String profile=screenKey(d);
         // A temporary phone viewer used to bootstrap a wired display must not
@@ -3375,7 +3378,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (!nativeInput(4,e.getScanCode(),down?1:0)) input.key(e.getScanCode(),down);
     }
     @Override protected void onPause() {
-        if (games!=null) games.release();
+        if (games!=null) games.pause();
         padCycle.finish(true);
         settingsHandler.removeCallbacks(cycleLetGo);
         if (pad!=null) pad.cancel();

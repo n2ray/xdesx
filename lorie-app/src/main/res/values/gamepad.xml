@@ -49,4 +49,8 @@
     <string name="xd_pad_left_stick">Left stick</string>
     <string name="xd_pad_right_stick">Right stick</string>
     <string name="xd_pad_dpad">D-pad</string>
+    <string name="xd_pad_not_detected">Android did not detect the gamepad. Reopen the gamepad to retry.</string>
+    <string name="xd_pad_connected">Android detected %1$s</string>
+    <string name="xd_pad_pending">Waiting for %1$s</string>
+    <string name="xd_pad_connection_help">Open the gamepad before starting a game. In the game’s controller settings, save the existing profile, then assign %1$s to player 1. Some games also have an option to hide touch controls when a controller is connected.</string>
 </resources>

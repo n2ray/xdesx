@@ -31,6 +31,7 @@ import android.widget.Toast;
 final class GamepadView extends FrameLayout {
     interface Host extends GamepadOutput.Sink {
         boolean nativePad();
+        void hid(boolean needed);
         void capture();
         void state(int buttons, int hat, int lx, int ly, int rx, int ry, int lt, int rt);
         /** Nothing pressed. */
@@ -157,8 +158,7 @@ final class GamepadView extends FrameLayout {
         setBackgroundColor(overlay ? 0 : 0xff141922);
         layout=store.forApp(pkg,custom);
         if (!host.nativePad() && layout.needsAndroid()) layout=store.find(GamepadLayout.KEYBOARD);
-        checkTargets();
-        pad.refreshLabels();
+        applyLayout();
     }
 
     void hide() {
@@ -225,6 +225,10 @@ final class GamepadView extends FrameLayout {
             }
             menuScroll.scrollTo(0,0);
         });
+        if (host.nativePad() && layout.usesHid()) {
+            item(c.getString(GameControls.hidReady() ? R.string.xd_pad_connected : R.string.xd_pad_pending,
+                    GamepadHid.NAME) + "  ›", this::connectionHelp);
+        }
         item(R.string.xd_pad_new, () -> {
             use(store.add(layout, store.nextName(c.getString(R.string.xd_pad_name_n))));
             openMenu();
@@ -282,6 +286,17 @@ final class GamepadView extends FrameLayout {
         menuScroll.setVisibility(VISIBLE);
     }
 
+    private void connectionHelp() {
+        menu.removeAllViews();
+        item(R.string.xd_pad_resume,this::closeMenu);
+        Context c=getContext();
+        TextView hint=Style.label(c,c.getString(R.string.xd_pad_connection_help, GamepadHid.NAME),Style.TEXT,13);
+        hint.setPadding(dp(10),dp(6),dp(10),dp(12));
+        hint.setSingleLine(false);
+        menu.addView(hint);
+        menuScroll.scrollTo(0,0);
+    }
+
     /** The phone may lack clipboard focus while the game owns the external display. */
     private static String clipboard(Context c) {
         ClipboardManager cm = c.getSystemService(ClipboardManager.class);
@@ -330,11 +345,12 @@ final class GamepadView extends FrameLayout {
     private void use(GamepadLayout l) {
         layout = l;
         store.useFor(pkg,l);
-        checkTargets();
-        pad.refreshLabels();
+        applyLayout();
     }
 
-    private void checkTargets() {
+    private void applyLayout() {
+        host.hid(layout.usesHid());
+        pad.refreshLabels();
         for (int i=0;i<GamepadLayout.N;i++) {
             if (!layout.hidden[i] && !layout.bindings[i].matches(aspect)) {
                 Toast.makeText(getContext(),R.string.xd_pad_recalibrate,Toast.LENGTH_SHORT).show();
@@ -428,13 +444,14 @@ final class GamepadView extends FrameLayout {
                 store.save();
             }
             layout=before;
+            if (keep) applyLayout();
         }
         before = null;
         editing = false;
         selected = -1;
         editScroll.setVisibility(GONE);
         editHint.setVisibility(GONE);
-        pad.refreshLabels();
+        if (!keep) pad.refreshLabels();
     }
 
     private void showSelected() {
@@ -626,8 +643,15 @@ final class GamepadView extends FrameLayout {
         private void refreshLabels() {
             for (int i=0;i<GamepadLayout.N;i++) {
                 GamepadBinding binding=layout.bindings[i];
-                String label=binding==GamepadBinding.ORIGINAL ? GamepadLayout.CONTROLS[i].label :
-                        binding.matches(aspect) ? binding.label : "!";
+                GamepadLayout.Control control=GamepadLayout.CONTROLS[i];
+                String label=binding==GamepadBinding.ORIGINAL ? control.label : binding.label;
+                if (!binding.matches(aspect)) label="!";
+                else if (binding.kind==GamepadBinding.TOUCH) {
+                    // Distinguish mapped buttons without changing the saved touch target.
+                    String key=control.kind==GamepadLayout.STICK_L ? "L" :
+                            control.kind==GamepadLayout.STICK_R ? "R" : control.label;
+                    label=key+binding.label;
+                }
                 if (label.length()>5 && label.indexOf('+')>=0)
                     label=label.replace("Ctrl+","⌃").replace("Shift+","⇧").replace("Alt+","⌥");
                 captions[i]=label;

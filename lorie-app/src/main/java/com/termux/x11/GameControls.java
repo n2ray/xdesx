@@ -4,17 +4,21 @@ package com.termux.x11;
 import android.graphics.Rect;
 import android.os.RemoteException;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import com.termux.x11.app.R;
+import java.util.function.BooleanSupplier;
 
 /** A single input owner. Release against the old destination before changing displays or windows. */
 final class GameControls implements GamepadView.Host {
     private final FrameLayout root;
     private final DesktopInput desktop;
     private final Runnable changed, openCapture;
+    private final BooleanSupplier canFocus;
+    private final Runnable afterRotation = this::refocus, checkHid = this::checkHid;
     private final Rect content = new Rect();
     private final View.OnLayoutChangeListener resize = (v,l,t,r,b,ol,ot,or,ob) -> fit();
     private GamepadView view;
@@ -25,7 +29,9 @@ final class GameControls implements GamepadView.Host {
     private boolean custom, phone, touching, warned;
     private String app;
 
-    GameControls(FrameLayout root, DesktopInput desktop, Runnable changed, Runnable openCapture) {
+    GameControls(FrameLayout root, DesktopInput desktop, Runnable changed, Runnable openCapture,
+                 BooleanSupplier canFocus) {
+        this.canFocus = canFocus;
         this.root = root;
         this.desktop = desktop;
         this.changed = changed;
@@ -38,10 +44,7 @@ final class GameControls implements GamepadView.Host {
 
     void open(View area, boolean overlay, boolean keys, IInjector injector, int output,
               XdesxWindow target, String appKey, int w, int h) {
-        if (active()) {
-            view.hide();
-            anchor.removeOnLayoutChangeListener(resize);
-        }
+        if (active()) detach();
         if (view == null) {
             view = new GamepadView(root.getContext(), this);
             // The sleeping phone's black cover stays above the controls.
@@ -91,15 +94,59 @@ final class GameControls implements GamepadView.Host {
             try {
                 Rect bounds = service.xdesxPortraitBounds(display, key.split("@",2)[0]);
                 if (bounds != null && !bounds.isEmpty() && content.contains(bounds)) content.set(bounds);
-                if (!custom) service.gamepadOpen();
             } catch (RemoteException e) { failed(e); }
         }
         view.show(app,phone || custom,custom,(float) content.width()/content.height());
     }
 
+    static boolean hidReady() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && device.isExternal() && !device.isVirtual() &&
+                    GamepadHid.NAME.equals(device.getName()) &&
+                    device.supportsSource(InputDevice.SOURCE_GAMEPAD) &&
+                    device.supportsSource(InputDevice.SOURCE_JOYSTICK)) return true;
+        }
+        return false;
+    }
+
+    @Override public void hid(boolean needed) {
+        cancelFocus();
+        if (!needed || !nativePad()) return;
+        try {
+            service.gamepadOpen(); // Oneway. The kernel and InputReader enumerate it asynchronously.
+            if (!hidReady()) root.postDelayed(checkHid,1500);
+        } catch (RemoteException e) { failed(e); }
+    }
+
+    private void checkHid() {
+        if (!nativePad() || !canFocus.getAsBoolean()) return;
+        if (hidReady()) refocus();
+        else Toast.makeText(root.getContext(),R.string.xd_pad_not_detected,Toast.LENGTH_LONG).show();
+    }
+
+    void rotated() {
+        if (!nativePad() || !canFocus.getAsBoolean()) return;
+        root.removeCallbacks(afterRotation);
+        root.postDelayed(afterRotation,400);
+    }
+
     void refocus() {
-        if (nativePad()) try { service.focusDisplay(display); }
+        root.removeCallbacks(afterRotation);
+        // InputInjector.focus cancels active touch injection, including a mapped drag.
+        if (!nativePad() || touching || view.editing() || !canFocus.getAsBoolean()) return;
+        try { service.focusDisplay(display); }
         catch (RemoteException e) { failed(e); }
+    }
+
+    void pause() {
+        release();
+        cancelFocus();
+    }
+
+    private void cancelFocus() {
+        root.removeCallbacks(checkHid);
+        root.removeCallbacks(afterRotation);
     }
 
     void release() {
@@ -110,10 +157,15 @@ final class GameControls implements GamepadView.Host {
 
     void back() { if (active() && !view.back()) exit(); }
 
+    private void detach() {
+        view.hide(); // Release while the old destination is still bound.
+        cancelFocus();
+        anchor.removeOnLayoutChangeListener(resize);
+    }
+
     @Override public void exit() {
         if (!active()) return;
-        view.hide(); // Release while the old destination is still bound.
-        anchor.removeOnLayoutChangeListener(resize);
+        detach();
         anchor = null;
         view.setVisibility(View.GONE);
         service = null;

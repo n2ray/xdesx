@@ -136,13 +136,15 @@ final class GamepadLayout {
         return STANDARD.equals(id) || SIMPLE.equals(id) || KEYBOARD.equals(id);
     }
 
-    boolean needsAndroid() {
-        for (int i=0;i<N;i++) {
-            if (CONTROLS[i].kind!=MENU && !hidden[i] &&
-                    (bindings[i]==GamepadBinding.ORIGINAL || bindings[i].kind==GamepadBinding.TOUCH)) return true;
-        }
+    private boolean usesBinding(int kind) {
+        for (int i=0;i<N;i++)
+            if (!hidden[i] && CONTROLS[i].kind!=MENU && bindings[i].kind==kind) return true;
         return false;
     }
+
+    boolean usesHid() { return usesBinding(GamepadBinding.HID); }
+
+    boolean needsAndroid() { return usesHid() || usesBinding(GamepadBinding.TOUCH); }
 
     GamepadLayout copy(String newId, String newName) {
         GamepadLayout c = new GamepadLayout(newId, newName);

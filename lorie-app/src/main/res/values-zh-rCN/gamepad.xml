@@ -49,4 +49,8 @@
     <string name="xd_pad_left_stick">左摇杆</string>
     <string name="xd_pad_right_stick">右摇杆</string>
     <string name="xd_pad_dpad">方向键</string>
+    <string name="xd_pad_not_detected">系统未识别手柄，请退出手柄后重新打开。</string>
+    <string name="xd_pad_connected">系统已识别 %1$s</string>
+    <string name="xd_pad_pending">等待识别 %1$s</string>
+    <string name="xd_pad_connection_help">先打开手柄，再启动游戏。若按键无响应，请在游戏的控制器设置中保存原配置，再为玩家 1 绑定 %1$s。部分游戏还需开启“使用手柄时隐藏触控按键”。</string>
 </resources>

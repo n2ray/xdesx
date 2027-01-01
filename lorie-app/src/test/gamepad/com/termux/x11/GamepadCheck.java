@@ -24,7 +24,18 @@ public final class GamepadCheck {
 
     private static void mapping() {
         GamepadLayout keyboard=new GamepadLayout(GamepadLayout.KEYBOARD,"keyboard");
-        check(!keyboard.needsAndroid(),"keyboard template usable on Linux");
+        check(!keyboard.usesHid() && !keyboard.needsAndroid(),"keyboard template usable on Linux");
+        GamepadLayout touch=new GamepadLayout(GamepadLayout.STANDARD,"touch");
+        check(touch.usesHid(),"standard template requests a gamepad");
+        GamepadBinding tap=new GamepadBinding(.4f,.3f,0,2);
+        for (int i=0;i<GamepadLayout.N;i++)
+            if (GamepadLayout.CONTROLS[i].kind!=GamepadLayout.MENU) touch.bindings[i]=tap;
+        check(touch.needsAndroid() && !touch.usesHid(),"touch-only template ignores menu");
+        int a=GamepadLayout.index("a");
+        touch.bindings[a]=GamepadBinding.ORIGINAL;
+        check(touch.usesHid(),"mixed touch and native buttons");
+        touch.hidden[a]=true;
+        check(!touch.usesHid(),"hidden native button does not create a gamepad");
         check(GamepadLayout.trigger(0,20)==255 && GamepadLayout.trigger(40,20)==128
                 && GamepadLayout.trigger(85,20)==0,"analog trigger travel");
         check(keyboard.bindings[GamepadLayout.index("stick_l")]==GamepadBinding.WASD,"WASD preset");

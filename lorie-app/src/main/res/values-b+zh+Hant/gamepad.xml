@@ -49,4 +49,8 @@
     <string name="xd_pad_left_stick">左搖桿</string>
     <string name="xd_pad_right_stick">右搖桿</string>
     <string name="xd_pad_dpad">方向鍵</string>
+    <string name="xd_pad_not_detected">系統未辨識手把，請退出手把後重新開啟。</string>
+    <string name="xd_pad_connected">系統已辨識 %1$s</string>
+    <string name="xd_pad_pending">等待辨識 %1$s</string>
+    <string name="xd_pad_connection_help">先開啟手把，再啟動遊戲。若按鍵沒有反應，請在遊戲的控制器設定中儲存原設定，再為玩家 1 綁定 %1$s。部分遊戲還需開啟「使用手把時隱藏觸控按鍵」。</string>
 </resources>
