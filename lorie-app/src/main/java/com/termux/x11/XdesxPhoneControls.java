@@ -355,6 +355,10 @@ final class XdesxPhoneControls {
         renderBar(); // Keep stop and elapsed time on the rail even when the strip is closed.
     }
 
+    void gameControlsChanged() {
+        if (captureTools!=null) captureTools.playing(actions.playing());
+    }
+
     void quickCapture() {
         actions.prepareCapture();
         if (!capture.available()) { show(Page.CAPTURE); return; }
@@ -363,6 +367,7 @@ final class XdesxPhoneControls {
                     this::showCapture,this::hideCaptureTools);
             captureTools.style(labels,dark);
         } else captureTools.update(labels);
+        gameControlsChanged();
         captureTools.setVisibility(View.VISIBLE);
         renderBar();
     }

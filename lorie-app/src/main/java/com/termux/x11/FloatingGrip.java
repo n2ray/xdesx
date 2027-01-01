@@ -15,7 +15,7 @@ final class FloatingGrip extends androidx.appcompat.widget.AppCompatTextView {
     private final String keyX,keyY;
     private final int slop;
     private int left,top,travelX,travelY,defaultY;
-    private float fractionX,fractionY,startX,startY,initialX,initialY,tapX,tapY;
+    private float defaultX,fractionX,fractionY,startX,startY,initialX,initialY,tapX,tapY;
     private boolean moved;
     private long previousTap;
 
@@ -33,17 +33,18 @@ final class FloatingGrip extends androidx.appcompat.widget.AppCompatTextView {
         loadPosition();
     }
 
-    void bounds(int x,int y,int dx,int dy,int resetY) {
+    void bounds(int x,int y,int dx,int dy,float resetX,int resetY) {
         left=x;
         top=y;
         travelX=Math.max(0,dx);
         travelY=Math.max(0,dy);
+        defaultX=resetX;
         defaultY=Math.max(top,Math.min(resetY,top+travelY));
         place();
     }
 
     private void place() {
-        bar.setX(left+fractionX*travelX);
+        bar.setX(left+(Float.isNaN(fractionX) ? defaultX : fractionX)*travelX);
         bar.setY(Float.isNaN(fractionY) ? defaultY : top+fractionY*travelY);
     }
 
@@ -52,7 +53,7 @@ final class FloatingGrip extends androidx.appcompat.widget.AppCompatTextView {
     }
 
     private void loadPosition() {
-        fractionX=preferences.getFloat(keyX,.5f);
+        fractionX=preferences.getFloat(keyX,Float.NaN);
         fractionY=preferences.getFloat(keyY,Float.NaN);
     }
 
@@ -104,7 +105,7 @@ final class FloatingGrip extends androidx.appcompat.widget.AppCompatTextView {
     @Override public boolean performClick() {
         if (!isShown()) return false;
         super.performClick();
-        fractionX=.5f;
+        fractionX=Float.NaN;
         fractionY=Float.NaN;
         preferences.edit().remove(keyX).remove(keyY).apply();
         place();
@@ -122,9 +123,11 @@ final class FloatingGrip extends androidx.appcompat.widget.AppCompatTextView {
 
     @Override public boolean performAccessibilityAction(int action, android.os.Bundle args) {
         if (isShown()) {
-            if (action == android.R.id.accessibilityActionScrollLeft) fractionX=unit(fractionX-.1f);
-            else if (action == android.R.id.accessibilityActionScrollRight) fractionX=unit(fractionX+.1f);
-            else if (action == android.R.id.accessibilityActionScrollUp ||
+            if (action == android.R.id.accessibilityActionScrollLeft ||
+                    action == android.R.id.accessibilityActionScrollRight) {
+                fractionX=unit((bar.getX()-left)/Math.max(1,travelX) +
+                        (action == android.R.id.accessibilityActionScrollLeft ? -.1f : .1f));
+            } else if (action == android.R.id.accessibilityActionScrollUp ||
                     action == android.R.id.accessibilityActionScrollDown) {
                 int travel=Math.max(1,travelY);
                 fractionY=unit((bar.getY()-top)/travel +

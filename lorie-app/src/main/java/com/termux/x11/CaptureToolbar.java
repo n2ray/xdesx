@@ -24,6 +24,7 @@ final class CaptureToolbar extends LinearLayout {
     private final ImageButton shot, more, close;
     private final Chronometer record;
     private final int gap;
+    private boolean playing;
 
     CaptureToolbar(PhoneFunctionKeys keys, PhoneControlBar rail, DesktopCapture capture, Runnable options, Runnable hide) {
         super(keys.getContext());
@@ -127,6 +128,11 @@ final class CaptureToolbar extends LinearLayout {
         place();
     }
 
+    void playing(boolean active) {
+        playing=active;
+        place();
+    }
+
     private void place() {
         if (getVisibility()!=VISIBLE || getWidth()==0) return;
         View root=(View)getParent();
@@ -135,6 +141,10 @@ final class CaptureToolbar extends LinearLayout {
         int right=side && rail.getLeft()>0 ? rail.getLeft() : root.getWidth();
         int top=side ? 0 : rail.getBottom();
         int bottom=root.getHeight()-getHeight()-gap;
-        grip.bounds(left+gap,top+gap,right-left-getWidth()-2*gap,bottom-top-gap,bottom);
+        // The standard pad leaves a strip between the left shoulder buttons and stick.
+        boolean besidePad=side && playing;
+        int resetY=besidePad ? Math.round(root.getHeight()*.3075f-getHeight()/2f) : bottom;
+        grip.bounds(left+gap,top+gap,right-left-getWidth()-2*gap,bottom-top-gap,
+                besidePad ? 0f : .5f,resetY);
     }
 }

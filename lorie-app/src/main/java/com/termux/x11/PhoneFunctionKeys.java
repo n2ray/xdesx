@@ -183,7 +183,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)getLayoutParams();
         if(lp.width!=w){lp.width=w;setLayoutParams(lp);}
         if(side){
-            handle.bounds(left,0,area.getWidth()-w,root.getHeight()-lp.height,
+            handle.bounds(left,0,area.getWidth()-w,root.getHeight()-lp.height,.5f,
                     area.getTop()+dp(ClassicTheme.FLOAT_MARGIN_DP));
         }else{setX(left);setY(pad.getTop());}
     }

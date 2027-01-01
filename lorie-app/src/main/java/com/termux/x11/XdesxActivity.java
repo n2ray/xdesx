@@ -1737,6 +1737,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         functionKeys.attach(layout,pad,phoneViewport,this::functionKey,this::phoneText);
         recorder = new DesktopCapture(this, () -> { if (controls != null) controls.captureChanged(); });
         games = new GameControls(layout,input,() -> {
+            if (controls != null) controls.gameControlsChanged();
             if (!games.active()) {
                 boolean wide=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("locked-landscape",startsLandscape);
                 setRequestedOrientation(wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
