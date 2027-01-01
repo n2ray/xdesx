@@ -197,8 +197,9 @@ static void bring_back(GtkButton *b,Panel *p) {
         if(nx!=x||ny!=wy) wnck_window_set_geometry(w,WNCK_WINDOW_GRAVITY_STATIC,WNCK_WINDOW_CHANGE_X|WNCK_WINDOW_CHANGE_Y,nx,ny,width,height);
     }
 }
-#include "panel-mac.h"
 #include "panel-linux.h"
+#include "panel-startup.h"
+#include "panel-mac.h"
 /* The optional small-text font (UiFont): run/ui-font says none, busy <percent>, ready or error. */
 static void update_ui_font(Panel *p) {
     if(!p->font_status)return;
@@ -482,6 +483,7 @@ static void settings_contents(Panel *p) {
     g_signal_connect(b,"clicked",G_CALLBACK(bring_back),p);
     gtk_widget_set_halign(b,GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(layout),b,FALSE,FALSE,0);
+    startup_settings(p,view);
     linux_heading(view,T("窗口快捷键"));
     GtkWidget *shortcuts=settings_card(view);
     fact_row(shortcuts,T("切换窗口"),"Alt + Tab");

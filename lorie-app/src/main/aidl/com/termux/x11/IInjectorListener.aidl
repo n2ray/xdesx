@@ -30,4 +30,6 @@ oneway interface IInjectorListener {
     void onClipboard(String text) = 10;
     /** Super+F11 from a native fullscreen window's physical keyboard. */
     void onReturnToWindow(int window) = 11;
+    /** First observation and subsequent changes for this fullscreen window only. */
+    void onFullscreenSecure(int window, boolean secure) = 12;
 }

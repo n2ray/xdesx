@@ -518,6 +518,8 @@ final class XdesxRuntime {
     }
 
     /** The desktop's shell, with the environment it draws in; the socket it opens windows through is this start's own. */
+    static final String SKIP_STARTUP="skip-next-startup";
+
     private void spawn(int token,long start,boolean primary) throws IOException {
         String dir=prefix.getPath();
         socketName="xdesx-menu-"+UUID.randomUUID();
@@ -555,7 +557,11 @@ final class XdesxRuntime {
             }
             layerSession=layers ? token : -1;
             socket=new LocalServerSocket(socketName);
+            android.content.SharedPreferences phone=context.getSharedPreferences("xdesx-phone",Context.MODE_PRIVATE);
+            boolean skip=phone.getBoolean(SKIP_STARTUP,false);
+            if (skip) env.put("XDESX_SKIP_STARTUP","1");
             session=b.start();
+            if (skip) phone.edit().remove(SKIP_STARTUP).apply();
         }
         // The session's service: the app must stay alive in the background, the desktop is its (LinuxService's types and
         // notification name whose session runs; an app session that is already up keeps its own)
@@ -573,15 +579,20 @@ final class XdesxRuntime {
         while (state.current(token)) {
             LocalSocket client=listener.accept();
             try(LocalSocket peer=client) {
-                if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
+                android.net.Credentials credentials=peer.getPeerCredentials();
+                if(credentials.getUid()!=Process.myUid()) continue;
                 peer.setSoTimeout(2000);
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
                 List<String> apps=this.apps;
                 boolean live="wm-live-v2".equals(line) || "wm-live-v3".equals(line);
-                if (live || "wm-surface-v1".equals(line)) {
+                boolean rendered="wm-rendered-v1".equals(line);
+                if (live || rendered || "wm-surface-v1".equals(line)) {
                     synchronized(this) {
-                        if (layerSession==token && state.current(token)) surfaceProbe.start(peer,live);
+                        if (layerSession==token && state.current(token)) {
+                            if (rendered) surfaceProbe.rendered(credentials.getPid());
+                            else surfaceProbe.start(peer,live,credentials.getPid());
+                        }
                     }
                     continue;
                 }
@@ -608,13 +619,13 @@ final class XdesxRuntime {
                     try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                     continue;
                 }
-                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|widgets-(scroll-[0-9]{1,10}-[0-9]{1,4}-[0-9]{1,4}-(up|down)-[0-9]{1,4}|add-[0-9a-f]{32}|remove-[0-9]{1,10}|size-[0-9]{1,10}-[1-6]-[1-6]|tap-[0-9]{1,10}-[0-9]{1,4}-[0-9]{1,4})|audio-(list|[0-9]{1,10}-[0-9]{1,4})|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile|new|at-[0-9]{1,10}(-new)?)-)?[0-9a-f]{32}|recover|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-active-changed|x-fullscreen-(on|off)|x-hold-(on|off)|clock-format-[0-2]|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
+                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|widgets-(scroll-[0-9]{1,10}-[0-9]{1,4}-[0-9]{1,4}-(up|down)-[0-9]{1,4}|add-[0-9a-f]{32}|remove-[0-9]{1,10}|size-[0-9]{1,10}-[1-6]-[1-6]|tap-[0-9]{1,10}-[0-9]{1,4}-[0-9]{1,4})|audio-(list|[0-9]{1,10}-[0-9]{1,4})|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile|new|at-[0-9]{1,10}(-new)?)-)?[0-9a-f]{32}|recover|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-active-changed(-[0-9a-f]{32})?|x-fullscreen-(on|off)|x-hold-(on|off)|clock-format-[0-2]|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
                     menu.selected("action",line.substring(7)); continue;
                 }
-                if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;
+                if(line==null || !line.matches("[0-9a-f]{32} ((hdmi:|win:)?mac-[0-9a-f]{8}|(hdmi:)?[0-9]{1,6})")) continue;
                 String id=line.substring(33);
-                boolean fullscreen=id.startsWith("hdmi:");
-                if(fullscreen) id=id.substring(5);
+                String mode=id.substring(0,id.indexOf(':')+1);
+                id=id.substring(mode.length());
                 String target;
                 if(id.startsWith("mac-")) {
                     String host=id.substring(4);
@@ -625,7 +636,7 @@ final class XdesxRuntime {
                     if(i>=apps.size()) continue;
                     target=apps.get(i);
                 }
-                menu.selected(line.substring(0,32),(fullscreen?"hdmi:":"")+target);
+                menu.selected(line.substring(0,32),mode+target);
             } catch (IOException disconnected) {
                 // A timed-out or disconnected client ends this request, not the desktop.
                 // Keep accept() outside this catch so a broken listener still ends the session.

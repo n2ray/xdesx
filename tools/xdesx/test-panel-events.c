@@ -16,8 +16,13 @@ static Window test_client;
 static unsigned queries;
 static unsigned mac_launches;
 static gboolean mac_fullscreen;
+static GString *startup_calls;
 static gboolean capture_mac_launch(char **args) {
     if(g_strcmp0(args[0],"xdesx-window"))return FALSE;
+    if(startup_calls) {
+        for(int i=1;args[i];i++)if(i!=2)g_string_append_printf(startup_calls,"%s ",args[i]);
+        return TRUE;
+    }
     g_assert_cmpstr(args[1],==,"mac-0123abcd");
     g_assert_cmpstr(args[3],==,"--fixed-1080");
     g_assert_cmpstr(args[4],==,mac_fullscreen?"--fullscreen":NULL);
@@ -626,6 +631,77 @@ static void check_catalog(Panel *p) {
     puts("PASS launcher follows installed and removed apps");
 }
 
+static GtkWidget *nth_child(GtkWidget *parent,int index) {
+    g_autoptr(GList) rows=gtk_container_get_children(GTK_CONTAINER(parent));
+    return g_list_nth_data(rows,index);
+}
+
+static void check_startup(int listener) {
+    const char *mac="mac-0123abcd", *work="mail/.Start@10";
+    const char *linux_id="linux-0123456789abcdef0123456789abcdef";
+    g_mkdir_with_parents("run",0700);
+    g_mkdir_with_parents("config",0700);
+    g_file_set_contents("run/mac-hosts","0123abcd\tTest Mac\texample.invalid\tuser\t0\t1\t0\n",-1,NULL);
+    g_file_set_contents("run/apps.tsv","0\tMail\tx\tandroid\tmail/.Start\n1\tWork\tx\tandroid\tmail/.Start@10\n",-1,NULL);
+    g_file_set_contents("run/ubuntu-apps","Files\t0123456789abcdef0123456789abcdef\t\n",-1,NULL);
+    Panel p={.scale=100,.stack=gtk_stack_new()};
+    GtkWidget *view=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+    gtk_container_add(GTK_CONTAINER(p.stack),view);
+    startup_settings(&p,view);
+    GtkWidget *list=g_object_get_data(G_OBJECT(p.stack),"startup-list");
+    GtkWidget *menu=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+    startup_menu(menu,&p,work);
+    startup_menu(menu,&p,mac);
+    startup_menu(menu,&p,"mail/.Start");
+    for(int i=0;i<3;i++)gtk_button_clicked(GTK_BUTTON(nth_child(menu,i)));
+    gtk_widget_destroy(menu);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(nth_child(nth_child(list,2),0)),FALSE);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(nth_child(nth_child(list,1),1)),1);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(nth_child(nth_child(list,0),1)),1);
+    g_autoptr(GKeyFile) saved=startup_load();
+    g_assert_true(g_key_file_get_boolean(saved,work,"full",NULL));
+    g_assert_false(g_key_file_get_boolean(saved,mac,"full",NULL));
+    g_assert_true(g_key_file_get_boolean(saved,"mail/.Start","paused",NULL));
+    g_assert_true(gtk_widget_get_visible(g_object_get_data(G_OBJECT(list),"notice")));
+    g_assert_cmpint(gtk_combo_box_get_active(GTK_COMBO_BOX(nth_child(nth_child(list,1),1))),==,0);
+    gtk_button_clicked(GTK_BUTTON(nth_child(nth_child(list,2),2)));
+    g_autoptr(GKeyFile) updated=startup_load();
+    g_assert_false(g_key_file_has_group(updated,"mail/.Start"));
+
+    startup_calls=g_string_new(NULL);
+    for(int pass=0;pass<20;pass++) {
+        p.startup=startup_load();
+        p.output_info=NULL;
+        startup_check(&p); // no output
+        g_assert_cmpuint(startup_calls->len,==,0);
+        unlink("run/apps.tsv");
+        p.output_info="TV";
+        startup_check(&p); // late catalog
+        g_assert_cmpuint(p.startup_timer,>,0);
+        g_file_set_contents("run/apps.tsv","5\tWork\tx\tandroid\tmail/.Start@10\n",-1,NULL);
+        startup_check(&p);
+        g_assert_cmpstr(startup_calls->str,==,"mac-0123abcd --fixed-1080 --windowed ");
+        p.startup_interrupted=pass%2;
+        startup_finish(&p);
+        startup_check(&p); // repeat notifications and reconnect cannot reopen
+        g_assert_cmpstr(startup_calls->str,==,pass%2?"mac-0123abcd --fixed-1080 --windowed ":
+            "mac-0123abcd --fixed-1080 --windowed 5 --fullscreen ");
+        g_string_truncate(startup_calls,0);
+    }
+    p.startup_interrupted=FALSE;
+    p.startup=g_key_file_new();
+    g_key_file_set_boolean(p.startup,linux_id,"full",TRUE);
+    startup_check(&p);
+    expect_action(listener,"action linux-full-0123456789abcdef0123456789abcdef\n");
+    g_assert_cmpuint(startup_calls->len,==,0);
+    g_string_free(startup_calls,TRUE);
+    startup_calls=NULL;
+    gtk_widget_destroy(p.stack);
+    unlink(STARTUP_FILE);
+    unlink("run/apps.tsv");unlink("run/mac-hosts");unlink("run/ubuntu-apps");rmdir("run");
+    puts("PASS startup edits, profile identity, windowed Mac, delayed catalog, fullscreen handoff and 20 sessions");
+}
+
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--probe-surface")){
         int fd=open("probe",O_WRONLY|O_CREAT|O_APPEND,0600);
@@ -651,6 +727,7 @@ int main(int argc,char **argv) {
     check_panel_request(d);
     check_mac_connect();
     check_catalog(&p);
+    check_startup(listener);
     check_notifications(&p,listener);
     check_anchor(&p,d);
     check_layout(&p,d);

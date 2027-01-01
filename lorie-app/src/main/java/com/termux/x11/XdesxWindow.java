@@ -228,13 +228,14 @@ final class XdesxWindow {
     XdesxWindow(android.content.Context context,ICmdEntryInterface s,IInjector i,String k,String c,Runnable fs,Runnable f) {
         this.context=context; server=s; injector=i; key=k;
         hdmiFirst=c.startsWith("hdmi:");
-        if (hdmiFirst) c=c.substring(5);
+        boolean windowed=c.startsWith("win:"); // An explicit Mac startup item overrides the general preference.
+        if (hdmiFirst || windowed) c=c.substring(c.indexOf(':')+1);
         int marker=c.indexOf('#');
         component=marker<0?c:c.substring(0,marker);
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
         // Move the Mac task before login. Reuse the native fullscreen path and
         // its fallback to the X proxy if the target display cannot take it.
-        if (mac() && com.termux.x11.screenshare.MacPerformance.read(context).direct) hdmiFirst=true;
+        if (mac() && !windowed && com.termux.x11.screenshare.MacPerformance.read(context).direct) hdmiFirst=true;
     }
     Runnable onStarted;
     private void started(){

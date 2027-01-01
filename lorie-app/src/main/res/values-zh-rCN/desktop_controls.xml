@@ -1,0 +1,22 @@
+<resources>
+    <string name="xu_skip_startup">下次启动时跳过自动启动项</string>
+    <string name="xu_games_title">游戏操控</string>
+    <string name="xu_games_touchpad">返回触摸板</string>
+    <string name="xu_games_gamepad">虚拟手柄</string>
+    <string name="xu_games_custom">自定义键位浮层</string>
+    <string name="xu_games_unavailable">请先打开桌面或游戏，并退出键鼠直通。</string>
+    <string name="xu_games_fullscreen">Android 游戏全屏后可使用虚拟手柄和触屏映射。Linux 游戏可用键鼠映射。</string>
+    <string name="xu_games_inner">控件会浮在手机桌面上，从浮层菜单编辑或退出。</string>
+    <string name="xu_games_outer">手机将切换为横屏，控件只显示在手机上。</string>
+    <string name="xu_record_scope">将保存当前输出上的窗口和可见通知。录像不含声音，切换屏幕时停止。 截图保存在 Pictures/xdesx，录像保存在 Movies/xdesx。</string>
+    <string name="xu_capture_layers">当前桌面的窗口分层绘制。切换后可尝试录制完整桌面，帧率可能降低。重开桌面后恢复。</string>
+    <string name="xu_capture_switch">本次改用兼容绘制</string>
+    <string name="xu_screenshot">截图</string>
+    <string name="xu_record_start">开始录制</string>
+    <string name="xu_record_stop">停止并保存</string>
+    <string name="xu_record_active">正在录制</string>
+    <string name="xu_record_saving">正在保存录像…</string>
+    <string name="xu_record_view">查看最近一次保存的内容</string>
+    <string name="xu_record_share">分享最近一次保存的内容</string>
+    <string name="xu_record_open_failed">无法打开已保存的文件。</string>
+</resources>

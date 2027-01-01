@@ -128,10 +128,13 @@ static void fullscreen_card(GtkButton *button,GtkWidget *child) {
     GtkWidget *menu=gtk_widget_get_ancestor(GTK_WIDGET(button),GTK_TYPE_POPOVER);
     if(menu)gtk_widget_destroy(menu);
 }
-static gboolean mac_card_menu(GtkWidget *child,GdkEventButton *e,gpointer unused) {
+static gboolean mac_card_menu(GtkWidget *child,GdkEventButton *e,Panel *p) {
     if(e->button!=3)return FALSE;
     GtkWidget *menu=gtk_popover_new(child), *button=gtk_button_new_with_label(T("直接在外屏全屏打开"));
-    gtk_container_add(GTK_CONTAINER(menu),button);
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
+    gtk_container_add(GTK_CONTAINER(box),button);
+    startup_menu(box,p,g_object_get_data(G_OBJECT(child),"session"));
+    gtk_container_add(GTK_CONTAINER(menu),box);
     g_signal_connect(button,"clicked",G_CALLBACK(fullscreen_card),child);
     g_signal_connect(menu,"closed",G_CALLBACK(gtk_widget_destroy),NULL);
     gtk_widget_show_all(menu);
@@ -271,7 +274,7 @@ static void refresh_mac_settings(Panel *p) {
             gtk_container_add(GTK_CONTAINER(card),actions);
             g_object_set_data(G_OBJECT(child),"fixed-1080",GINT_TO_POINTER(atoi(v[5])));
             g_object_set_data_full(G_OBJECT(child),"session",g_strconcat("mac-",v[0],NULL),g_free);
-            g_signal_connect(child,"button-press-event",G_CALLBACK(mac_card_menu),NULL);
+            g_signal_connect(child,"button-press-event",G_CALLBACK(mac_card_menu),p);
             gtk_widget_set_tooltip_text(child,T("双击连接，或选中后按 Enter。"));
             gtk_container_add(GTK_CONTAINER(child),card);
             gtk_container_add(GTK_CONTAINER(grid),child);

@@ -11,7 +11,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The phone's on-screen gamepad as a real one (GAMEPAD.md §4, §5): a uhid device that the kernel's hid-generic turns into
+ * The phone's on-screen gamepad as a real one: a uhid device that the kernel's hid-generic turns into
  * an evdev gamepad, which Android hands to the focused app like any plugged-in pad. It says it is a wired Xbox 360 pad
  * (as scrcpy's does), so games and Android's Vendor_045e_Product_028e.kl know its buttons and axes.
  *
@@ -49,9 +49,14 @@ final class GamepadHid {
     });
     /** On the thread only. Null while there is no device. */
     private FileOutputStream out;
+    private final String devicePath;
+
+    GamepadHid() { this("/dev/uhid"); }
+    GamepadHid(String devicePath) { this.devicePath=devicePath; }
+
     private final ByteBuffer report = ByteBuffer.allocate(4 + 2 + REPORT_SIZE).order(ByteOrder.LITTLE_ENDIAN);
     private int buttons, hat = HAT_NONE, lx, ly, rx, ry, lt, rt;
-    private boolean closed;
+    private boolean closed, unavailable;
 
     private void post(Runnable r) {
         try {
@@ -65,16 +70,24 @@ final class GamepadHid {
     void open() {
         post(() -> {
             if (closed) return;
+            unavailable = false;
             if (out == null) create();
             neutral();
         });
     }
 
-    /** A whole state. Buttons by number (GAMEPAD.md §4): button n is bit n-1. Sticks -32768..32767, triggers 0..255. */
+    /** A whole state. Buttons by number: button n is bit n-1. Sticks -32768..32767, triggers 0..255. */
     void state(int buttons, int hat, int lx, int ly, int rx, int ry, int lt, int rt) {
         post(() -> {
             if (closed) return;
-            if (out == null) create();
+            if (unavailable) return;
+            if (out == null) {
+                create();
+                if (out == null) {
+                    unavailable = true; // Retry on explicit open, never on every joystick sample.
+                    return;
+                }
+            }
             this.buttons = buttons;
             this.hat = hat;
             this.lx = lx;
@@ -133,7 +146,7 @@ final class GamepadHid {
         FileOutputStream f = null;
         try {
             // Write only: hid-generic asks the device nothing
-            f = new FileOutputStream("/dev/uhid");
+            f = new FileOutputStream(devicePath);
             ByteBuffer b = ByteBuffer.allocate(EVENT_SIZE).order(ByteOrder.LITTLE_ENDIAN);
             b.putInt(UHID_CREATE2);
             string(b, NAME, 128);

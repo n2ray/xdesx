@@ -110,12 +110,23 @@ static gboolean anchor_buttons(GIOChannel *channel,GIOCondition condition,gpoint
     Display *d=p->click_display;
     while (XPending(d)) {
         XEvent e; XNextEvent(d,&e);
-        if (e.type!=GenericEvent || e.xcookie.extension!=p->xi_opcode ||
-            e.xcookie.evtype!=XI_RawButtonPress || !XGetEventData(d,&e.xcookie)) continue;
+        if (e.type!=GenericEvent || e.xcookie.extension!=p->xi_opcode)continue;
+        if (p->startup || p->startup_full)p->startup_interrupted=TRUE;
+        if (e.xcookie.evtype!=XI_RawButtonPress || !XGetEventData(d,&e.xcookie))continue;
         if (((XIRawEvent *)e.xcookie.data)->detail==1) remember_anchor_click(p);
         XFreeEventData(d,&e.xcookie);
     }
     return G_SOURCE_CONTINUE;
+}
+
+static void anchor_event_mask(Panel *p,gboolean pending) {
+    Display *d=p->click_display;
+    unsigned char bits[XIMaskLen(XI_RawButtonPress)]={0};
+    XISetMask(bits,XI_RawButtonPress);
+    if(pending)XISetMask(bits,XI_RawKeyPress); // Only activity matters; never read key data.
+    XIEventMask mask={XIAllMasterDevices,sizeof(bits),bits};
+    XISelectEvents(d,DefaultRootWindow(d),&mask,1);
+    XFlush(d);
 }
 
 static void watch_anchor_clicks(Panel *p) {
@@ -123,11 +134,7 @@ static void watch_anchor_clicks(Panel *p) {
     int event,error,major=2,minor=0;
     if (!d || !XQueryExtension(d,"XInputExtension",&p->xi_opcode,&event,&error) ||
         XIQueryVersion(d,&major,&minor)!=Success) return;
-    unsigned char bits[XIMaskLen(XI_RawButtonPress)]={0};
-    XISetMask(bits,XI_RawButtonPress);
-    XIEventMask mask={XIAllMasterDevices,sizeof(bits),bits};
-    XISelectEvents(d,DefaultRootWindow(d),&mask,1);
-    XFlush(d);
+    anchor_event_mask(p,p->startup!=NULL);
     GIOChannel *channel=g_io_channel_unix_new(ConnectionNumber(d));
     p->click_watch=g_io_add_watch(channel,G_IO_IN|G_IO_ERR|G_IO_HUP,anchor_buttons,p);
     g_io_channel_unref(channel);

@@ -163,6 +163,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private KeyInputView mouse;
     private float restX,restY;
     private XdesxWindow fullWindow;
+    private GameControls games;
+    private DesktopCapture recorder;
+    private int recordableWindow = -1;
+    private String linuxApp = "x-active-changed";
     private boolean switching, gamePassthrough, leavingGameTouch, hideImeOnReturn, phoneImeVisible;
     private void setGame(boolean on) {
         if (on && phoneMode && !hasExternalInput()) return;
@@ -189,6 +193,13 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         public void onClipboard(String text) {
             ShareHub hub = ShareHub.peek();
             if (hub != null) hub.phone(text);
+        }
+        @Override public void onFullscreenSecure(int window, boolean secure) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                recordableWindow = secure ? -1 : window;
+                updateCaptureSource();
+            });
         }
         @Override public void onReturnToWindow(int window) {
             runOnUiThread(() -> {
@@ -230,6 +241,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         IInjector service = injector;
         if (service == null) { w.cancelInitialFullscreen(); return; }
+        games.exit();
+        recordableWindow = -1;
+        recorder.source(-1,null);
         if(functionKeys!=null)functionKeys.release();
         releasePhoneKeys(-1);
         mouse.releaseMouse();
@@ -347,7 +361,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         XdesxWindow active=XdesxWindow.focused();
         boolean appEditor=active!=null && !active.mac() && active.ownsAndroidEditor();
         if (manualIme!=null && !sameManualEditor()) cancelManualIme();
-        phoneImeFocus.sync(getWindow(),manualIme==null && route.yieldPhoneIme(phoneResumed,desktopNative,appEditor));
+        boolean playing = phoneResumed && games!=null && games.nativePad();
+        phoneImeFocus.sync(getWindow(),manualIme==null && (playing || route.yieldPhoneIme(phoneResumed,desktopNative,appEditor)));
         visibleIme.keepOwner(phoneImeFocus.lent() && active!=null ? active.displayId() : -1);
     }
 
@@ -893,6 +908,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 phone.getState()==Display.STATE_DOZE || phone.getState()==Display.STATE_DOZE_SUSPEND);
         boolean paused=phoneMode && !carActive && (!phoneVisible || screenOff) && output()==null;
         ICmdEntryInterface server=MainActivity.verifiedServer;
+        if (screenOff && games != null) games.release();
         if (paused) {
             stopWindowCapture();
             if (gamePassthrough) setGame(false);
@@ -1183,6 +1199,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private WebTouch webTouch;
     /** Fingers on a browser's page, 0 to 1 across and down the picture. No fingers: the gesture is over. */
     private void browserTouches(int action,int[] ids,float[] x,float[] y) {
+        if (games != null && games.mappedTouch()) return;
         Display d=ids.length>0 && casting() && !switching && !gamePassthrough ? displays.getDisplay(external) : null;
         if (d==null) { cancelRemoteTouch(); return; }
         android.graphics.Point size=outputSize(d);
@@ -1212,6 +1229,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         webTouch.touch(action,ids,x,y,WirelessDisplay.get(this).webScale(),like);
     }
     private void touchPhoneScreen(int action,float x,float y) {
+        if (games != null && games.mappedTouch()) return;
         if (fingerDragging) {
             if (action==MotionEvent.ACTION_CANCEL || mapFinger(x,y)!=fingerView) action=MotionEvent.ACTION_CANCEL;
             fingerView.dragFinger(action,input.desktopX(),input.desktopY());
@@ -1415,7 +1433,55 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private int idleMinutes;
     private float previousBrightness;
 
+    private void updateCaptureSource() {
+        if (recorder == null || isDestroyed()) return;
+        // Only a dedicated surface or the receiver encoder owns all the pixels we want.
+        // Never sample the controller window, the phone display, or a base layer without its children.
+        SurfaceView source = null;
+        int target = external;
+        if (switching || carActive || external <= 0 || external != geometryDisplay ||
+                (fullWindow != null && (fullWindow.mac() || recordableWindow <= 0 || recordableWindow != fullWindow.displayId()))) {
+            target = -1;
+        } else if (!casting()) {
+            if (phoneMode && fullWindow != null) source = phoneScreen;
+            else if (fullWindow == null && runtime != null) {
+                SurfaceView candidate = phoneMode ? phoneScreen : DesktopInput.view();
+                if (candidate != null && (!runtime.hasWindowLayers() || SurfaceProbe.xRenderReady(candidate)))
+                    source = candidate;
+            }
+            if (source == null) target = -1;
+        }
+        recorder.source(target,source);
+    }
+
+    private String gameIdentity() {
+        return fullWindow != null ? fullWindow.sizeIdentity() : linuxApp;
+    }
+
+    private boolean gamesAvailable() {
+        return external > 0 && external == geometryDisplay && injector != null && !switching && !carActive &&
+                !gamePassthrough && windowCapture == null && (fullWindow == null || !fullWindow.mac());
+    }
+
+    private void openGameControls(boolean custom) {
+        if (!gamesAvailable() || (!custom && fullWindow == null)) return;
+        pad.cancel();
+        cancelDesktopGestures();
+        functionKeys.release();
+        if (functionKeys.getVisibility() == View.VISIBLE) functionKeys.toggle();
+        getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+        if (!phoneMode && getResources().getConfiguration().orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        games.open(phoneMode ? phoneViewport : pad,phoneMode,custom,injector,external,fullWindow,
+                gameIdentity(),geometryWidth,geometryHeight);
+    }
+
     private void refreshPhoneControls() {
+        if (games != null && games.active()) {
+            if (!gamesAvailable()) games.exit();
+            else games.sync(injector,external,fullWindow,gameIdentity(),geometryWidth,geometryHeight);
+        }
+        updateCaptureSource();
         updateFullscreenPad();
         boolean fullscreen = fullWindow != null || xFullscreen;
         WirelessDisplay.get(this).setWebFullscreen(fullscreen);
@@ -1669,7 +1735,25 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         pad.setNaturalScroll(panel.reverse);
         functionKeys=new PhoneFunctionKeys(this);
         functionKeys.attach(layout,pad,phoneViewport,this::functionKey,this::phoneText);
-        controls=new XdesxPhoneControls(this,column,functionKeys,new XdesxPhoneControls.Actions() {
+        recorder = new DesktopCapture(this, () -> { if (controls != null) controls.captureChanged(); });
+        games = new GameControls(layout,input,() -> {
+            if (!games.active()) {
+                boolean wide=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("locked-landscape",startsLandscape);
+                setRequestedOrientation(wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            }
+            syncPhoneImeFocus(wantedRoute());
+        }, () -> controls.showCapture());
+        controls=new XdesxPhoneControls(this,column,functionKeys,recorder,new XdesxPhoneControls.Actions() {
+            public boolean canPlay(){return gamesAvailable();}
+            public boolean playing(){return games.active();}
+            public void gameControls(boolean custom){openGameControls(custom);}
+            public void touchpad(){games.exit();}
+            public void prepareCapture(){updateCaptureSource();}
+            public boolean canSwitchRenderer(){
+                return !switching && !carActive && !casting() && fullWindow == null &&
+                        external > 0 && external == geometryDisplay && hasWindowLayers() &&
+                        SurfaceProbe.canSwitch(phoneMode ? phoneScreen : DesktopInput.view());
+            }
             public boolean canStartPhoneDesktop(){return external<0 && !phoneMode && displays!=null && output()==null;}
             public boolean usingPhoneDesktop(){return phoneMode && !carActive;}
             public void startPhoneDesktop(){
@@ -1727,7 +1811,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             }
             public boolean onCable(){return external>0 && TargetDisplay.isWired(displays.getDisplay(external));}
             public void endSession(){confirmEndDesktop();}
-            public void menuDismissed(){armPhoneTimeout();}
+            public void menuDismissed(){armPhoneTimeout();games.refocus();}
             public void outputsChanged(){if(panel!=null)panel.outputsChanged();}
             public void typingChanged(){if(!isDestroyed())syncDesktopKeys();}
             public void idleMinutes(int value){
@@ -1896,6 +1980,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             if (macKeyboardPending) postMacKeyboard();
         } else {
             leavingGameTouch=false;
+            if (games!=null) games.release();
             releasePhoneKeys(-1);
             // A focus handoff can occur mid-drag. Touch still gets UP/CANCEL
             // and onPause releases all devices if the controller goes away.
@@ -2416,6 +2501,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         resumePhoneAfterDenial=false;
         cancelDesktopGestures();
+        if (external!=d.getDisplayId()) {
+            games.exit();
+            recorder.source(-1,null);
+        }
         external=d.getDisplayId();
         app.activeDesktopDisplay=external;
         if(external==WirelessDisplay.displayId())castDisplay=external;
@@ -2468,6 +2557,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         phoneViewport.setVisibility(View.GONE);
         updateDesktopRefresh();
         sizePhoneScreen();
+        games.exit();
+        recorder.source(-1,null);
+        panel.outputDetached();
         external=-1;
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
         desktopNative=false;
@@ -2544,16 +2636,18 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         boolean same=external==geometryDisplay;
         boolean rotated=same && rotation!=geometryRotation;
         boolean changed=!same || rotated || px.x!=geometryWidth || px.y!=geometryHeight;
-        panel.output(d.getName(),px.x,px.y,Math.round(d.getRefreshRate()));
+        boolean temporaryViewer = external == phoneDisplay && wiredRetry.pending();
+        if (!temporaryViewer) panel.output(d.getName(),px.x,px.y,Math.round(d.getRefreshRate()));
         if (onlyGeometryChanges && !changed) return;
         geometryDisplay=external; geometryWidth=px.x; geometryHeight=px.y; geometryRotation=rotation;
         if (changed) {
             updateFullscreenGeometry(px,rotated);
+            refreshPhoneControls();
         }
         String profile=screenKey(d);
         // A temporary phone viewer used to bootstrap a wired display must not
         // claim the previous single widget set during the first upgrade.
-        if (widgets!=null && !(external==phoneDisplay && wiredRetry.pending())) {
+        if (widgets!=null && !temporaryViewer) {
             String remote=casting()?WirelessDisplay.get(this).screenKey():null;
             widgets.screen(remote!=null ? remote : profile);
         }
@@ -2683,7 +2777,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         refreshPhoneControls();
     }
     private void panelAction(String action) {
-        if (action.equals("x-active-changed")) {
+        if (action.startsWith("x-active-changed")) {
+            if (fullWindow == null) games.release();
+            linuxApp=action;
             phoneTargets.activeWindowChanged();
             if (mouse!=null) mouse.bridge().targetChanged();
             setLinuxGameCapture(false);
@@ -2879,6 +2975,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (wiredRetry.targets(id) || awaitingViewer==id) place();
         updateDesktopRefresh();
         if (id==external) {
+            games.exit();
+            recorder.source(-1,null);
+            panel.outputDetached();
             cancelDesktopGestures();
             padCycle.finish(true);
             if (pad!=null) pad.cancel();
@@ -3165,6 +3264,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             () -> runOnUiThread(() -> {
                 XdesxWindow closed=windows.remove(key);
                 if (closed!=null && closed==fullWindow) {
+                    games.exit();
+                    recorder.source(-1,null);
+                    recordableWindow = -1;
                     cancelDesktopGestures();
                     fullWindow=null;
                     applyPhoneDensity(phoneDensity());
@@ -3272,6 +3374,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (!nativeInput(4,e.getScanCode(),down?1:0)) input.key(e.getScanCode(),down);
     }
     @Override protected void onPause() {
+        if (games!=null) games.release();
         padCycle.finish(true);
         settingsHandler.removeCallbacks(cycleLetGo);
         if (pad!=null) pad.cancel();
@@ -3293,6 +3396,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         super.onPause();
     }
     @Override protected void desktopBack() {
+        if (games!=null && games.active()) { games.back(); return; }
         // Dialogs consume Back themselves. At the touchpad root keep the desktop session alive.
         getWindow().getInsetsController().hide(WindowInsets.Type.ime());
     }
@@ -3452,6 +3556,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         syncMacKeyboard();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        if (games!=null) games.exit();
+        if (recorder!=null) recorder.close();
         if(widgets!=null)widgets.close();
         LorieView.hideDesktop(0); // static: must not outlive this controller at 5 fps
         stopWindowCapture();

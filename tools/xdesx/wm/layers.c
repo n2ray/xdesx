@@ -20,6 +20,11 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <stddef.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#endif
 #endif
 
 typedef struct Layer {
@@ -468,10 +473,32 @@ static void status(Layers *s, unsigned long mode) {
     XFlush(s->d);
 }
 
+#ifdef __ANDROID__
+/* Only an explicit return to a repainted root permits single-surface capture.
+ * If the menu is busy, leave capture disabled. Never wait for an answer. */
+static void confirm_render(void) {
+    const char *name=getenv("XDESK_MENU");
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    if (!name || !*name || strlen(name)>=sizeof(addr.sun_path)) return;
+    size_t n=strlen(name);
+    memcpy(addr.sun_path+1,name,n);
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
+    if (fd<0) return;
+    struct ucred peer;
+    socklen_t len=sizeof(peer);
+    static const char message[]="wm-rendered-v1\n";
+    if (!connect(fd,(struct sockaddr *)&addr,offsetof(struct sockaddr_un,sun_path)+1+n) &&
+        !getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&peer,&len) && len==sizeof(peer) && peer.uid==getuid())
+        (void)send(fd,message,sizeof(message)-1,MSG_NOSIGNAL);
+    close(fd);
+}
+#endif
+
 static void fallback(Layers *s, bool failed) {
     /* Never try to reconstruct a desktop from the set of damaged regions
      * accumulated while the compositor was absent. Repaint it once. */
-    if (s->independent) {
+    bool repaint = s->independent;
+    if (repaint) {
         s->independent = false;
         invalidate(s,0,0,s->width,s->height);
         paint_root(s);
@@ -486,6 +513,9 @@ static void fallback(Layers *s, bool failed) {
     s->blocked_bytes = 0;
     s->requested = failed;
     status(s,failed ? OUTPUT_FALLBACK : OUTPUT_RENDER);
+#ifdef __ANDROID__
+    if (!failed && repaint) confirm_render();
+#endif
 }
 
 static void connect_output(Layers *s) {

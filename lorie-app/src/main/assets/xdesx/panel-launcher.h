@@ -360,6 +360,8 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     }
     gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),b,FALSE,FALSE,0);
+    const char *startup_key=g_object_get_data(G_OBJECT(tile),"startup-id");
+    if(startup_key)startup_menu(box,l->panel,startup_key);
     tile_windows(box,tile,l);
     if(g_str_has_prefix(g_object_get_data(G_OBJECT(tile),"app-id"),"linux-")){
         GtkWidget *profile=gtk_button_new_with_label(T("兼容性"));
@@ -472,6 +474,7 @@ static GtkWidget *app_tile(Launcher *l,const char *name,const char *id,const cha
     g_object_set_data_full(G_OBJECT(tile),"app-id",g_strdup(id),g_free);
     g_object_set_data(G_OBJECT(tile),"category",GINT_TO_POINTER(category));
     g_object_set_data(G_OBJECT(tile),"launcher",l);
+    if(category!=3)g_object_set_data_full(G_OBJECT(tile),"startup-id",g_strdup(identity),g_free);
     const char *slash=strchr(identity,'/');
     if(category==2) g_object_set_data_full(G_OBJECT(tile),"density-key",g_strdup(id),g_free);
     if(category==1 && slash){
@@ -569,6 +572,7 @@ static gboolean launcher_find(GtkWidget *w,GdkEventKey *key,Launcher *l) {
     return FALSE;
 }
 static void main_menu(GtkWidget *button,Panel *p) {
+    if(p->startup || p->startup_full)p->startup_interrupted=TRUE;
     if(p->launcher){gtk_widget_hide(p->launcher);return;}
     if(p->notification_popup)gtk_widget_hide(p->notification_popup);
     action("linux-catalog");

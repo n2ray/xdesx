@@ -245,6 +245,11 @@ final class XdesxPanelState {
     }
 
     private String outputInfo = "";
+    void outputDetached() {
+        if (outputInfo.isEmpty()) return;
+        outputInfo="";
+        publish();
+    }
     void output(String name,int width,int height,int hz) {
         String title = name == null ? "" : name.replaceAll("[\r\n\t]", " ").trim();
         String next = title + "\t" + width + " × " + height + (hz > 0 ? " · " + hz + " Hz" : "");

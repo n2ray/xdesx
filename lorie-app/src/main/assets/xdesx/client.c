@@ -291,10 +291,11 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc < 3 || argc > 5) return 2;
-    int fixed1080=0, fullscreen=0;
+    int fixed1080=0, fullscreen=0, windowed=0;
     for (int i=3; i<argc; i++) {
         if (!strcmp(argv[i],"--fixed-1080") && !strncmp(argv[1],"mac-",4)) fixed1080=1;
-        else if (!strcmp(argv[i],"--fullscreen")) fullscreen=1;
+        else if (!strcmp(argv[i],"--fullscreen") && !windowed) fullscreen=1;
+        else if (!strcmp(argv[i],"--windowed") && !fullscreen) windowed=1;
         else return 2;
     }
     const char *menu = getenv("XDESK_MENU"), *tmp = getenv("TMPDIR");
@@ -361,7 +362,9 @@ int main(int argc, char **argv) {
     int notify=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
     memset(addr.sun_path,0,sizeof(addr.sun_path));
     strcpy(addr.sun_path+1,menu);
-    int size=snprintf(request,sizeof(request),"%s %s%s\n",key,fullscreen?"hdmi:":"",argv[1]);
+    const char *mode=fullscreen?"hdmi:":"";
+    if(windowed && !strncmp(argv[1],"mac-",4)) mode="win:"; // override the saved Mac fullscreen preference
+    int size=snprintf(request,sizeof(request),"%s %s%s\n",key,mode,argv[1]);
     if (notify<0 || connect(notify,(void*)&addr,offsetof(struct sockaddr_un,sun_path)+1+strlen(menu)) ||
             write(notify,request,size)!=size) { unlink(path); return 1; }
     close(notify);
@@ -379,7 +382,7 @@ int main(int argc, char **argv) {
     XStoreName(d, win, title);
     XChangeProperty(d, win, XInternAtom(d,"_NET_WM_NAME",False),XInternAtom(d,"UTF8_STRING",False),
                     8, PropModeReplace,(unsigned char *)title,strlen(title));
-    if (getenv("XDESX_QUIET")) { // the user did not open it: it asks not to take the focus
+    if (windowed || getenv("XDESX_QUIET")) { // the user did not open it: it asks not to take the focus
         unsigned long never=0;
         XChangeProperty(d,win,XInternAtom(d,"_NET_WM_USER_TIME",False),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&never,1);
     }

@@ -373,6 +373,49 @@ final class WirelessDisplay {
         return displayId;
     }
 
+    // A recorder gets only this desktop encoder's frames, never a mirror of the phone.
+    private volatile CaptureQueue<MediaFormat> captureMovie, captureStill;
+
+    boolean captureReady(int id) {
+        return id > 0 && id == displayId && displayOnly && state == STREAMING && running &&
+                !web && !webLost && macPass == null && !restartEncoder && resizeTo == null;
+    }
+
+    synchronized boolean capture(int id, CaptureQueue<MediaFormat> queue, boolean still) {
+        if (!captureReady(id) || (still ? captureStill : captureMovie) != null) return false;
+        if (still) captureStill = queue;
+        else captureMovie = queue;
+        keyFrameWanted = true;
+        return true;
+    }
+
+    synchronized void releaseCapture(CaptureQueue<MediaFormat> queue) {
+        if (captureStill == queue) captureStill = null;
+        if (captureMovie == queue) captureMovie = null;
+        queue.close();
+    }
+
+    private synchronized void endCapture() {
+        if (captureStill != null) releaseCapture(captureStill);
+        if (captureMovie != null) releaseCapture(captureMovie);
+    }
+
+    private void captureFrame(MediaCodec encoder, ByteBuffer data, long timeUs, boolean key) {
+        CaptureQueue<MediaFormat> movie = captureMovie, still = captureStill;
+        if (movie == null && (!key || still == null)) return;
+        try {
+            MediaFormat format = key ? encoder.getOutputFormat() : null;
+            if (movie != null && !movie.offer(data, timeUs, key, format)) releaseCapture(movie);
+            if (key && still != null) {
+                still.offer(data, timeUs, true, format);
+                releaseCapture(still);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Capture ended", e);
+            endCapture();
+        }
+    }
+
     void setListener(Listener l) {
         listener = l;
     }
@@ -1247,6 +1290,7 @@ final class WirelessDisplay {
             if (macPass != null) { macPass.dead = true; macPass.closeLane(); macPass = null; }
             firstOutputDeadline = 0;
             webLost = true;
+            endCapture();
             touchSocket=null;
             long grace = web ? GRACE_MS : RECEIVER_GRACE_MS;
             graceUntil = SystemClock.uptimeMillis() + grace;
@@ -2013,6 +2057,7 @@ final class WirelessDisplay {
                     }
                     continue;
                 }
+                endCapture();
                 // The display stays, with its apps: only the size changes, and the encoder that has it
                 width = size[0];
                 height = size[1];
@@ -2055,6 +2100,7 @@ final class WirelessDisplay {
             return true;
         } finally {
             displayId = Display.INVALID_DISPLAY;
+            endCapture();
             MacPass ending = macPass;
             if (ending != null) ending.closeLane();
             macPass = null;
@@ -2567,6 +2613,9 @@ final class WirelessDisplay {
                     }
                     int flags = ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0 ? 1 : 0)
                         | ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 ? 2 : 0);
+                    if ((flags & 1) == 0 && (captureMovie != null || captureStill != null) &&
+                            !restartEncoder && macPass == null && !webLost && running)
+                        captureFrame(encoder, data, info.presentationTimeUs, (flags & 2) != 0);
                     byte[] head = ByteBuffer.allocate(9).putLong(info.presentationTimeUs).put((byte) flags).array();
                     synchronized (writeLock) {
                         if (!restartEncoder && macPass == null && !webLost) sendDesktopFrame(head, data, info.presentationTimeUs, flags);
@@ -2842,6 +2891,7 @@ final class WirelessDisplay {
         @Override public void onFingers(float[] x, float[] y) { }
         @Override public void onEdgePush(int edge, int dx, int dy, boolean held, int x, int y, boolean left) { } // empty on purpose: this injector never moves a pointer, only the app session's does
         @Override public void onReturnToWindow(int window) {}
+        @Override public void onFullscreenSecure(int window, boolean secure) {}
         @Override public void onGameMode(boolean on) { }  // game passthrough belongs to the app session
         @Override public void onClipboard(String text) {
             ShareHub h = ShareHub.peek();
@@ -2886,6 +2936,7 @@ final class WirelessDisplay {
             if (old != null) { old.dead = true; old.closeLane(); }
             resetUdp();
             macPass = p;
+            endCapture();
         }
         return p;
     }
@@ -2907,6 +2958,7 @@ final class WirelessDisplay {
                     (hevc && !takesPassthrough())) return null;
             resetUdp();
             macPass = new MacPass(ask, hevc ? CODEC_H265 : CODEC_H264);
+            endCapture();
             return macPass;
         }
     }

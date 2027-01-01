@@ -138,6 +138,13 @@ def check_panel_requests():
     for written in ('"linux-at-%u-%s"', '"linux-full-"', '"linux-profile-"'):
         assert written in panel, written
     app = "0123456789abcdef" * 2
+    window = re.search(r'!line\.matches\("(\[0-9a-f\]\{32\} [^"]+)"\)', runtime).group(1)
+    for target in ("5", "hdmi:5", "mac-0123abcd", "win:mac-0123abcd", "hdmi:mac-0123abcd"):
+        assert re.fullmatch(window, app + " " + target), target
+    for target in ("win:5", "win:hdmi:mac-0123abcd", "win:mac-invalid", "win:"):
+        assert not re.fullmatch(window, app + " " + target), target
+    assert re.fullmatch(accepted, "action x-active-changed-" + app)
+    assert not re.fullmatch(accepted, "action x-active-changed-" + app + "0")
     for action in ("linux-" + app, "linux-at-4294967295-" + app, "linux-full-" + app, "linux-profile-" + app):
         assert re.fullmatch(accepted, "action " + action), action
     for action in ("linux-at--" + app, "linux-at-12345678901-" + app, "linux-at-1-" + app + "0"):

@@ -18,6 +18,9 @@ static void keep_panel(void) {
             if(getppid()!=keeper)_exit(1);
             return;
         }
+        /* Only the first panel of this shell owns startup. A replacement
+         * must not reopen programs or repeat a partial launch. */
+        g_setenv("XDESX_SKIP_STARTUP","1",TRUE);
         int status;
         while(waitpid(child,&status,0)<0 && errno==EINTR);
         if(g_get_monotonic_time()-began>60*G_USEC_PER_SEC)quick=1;

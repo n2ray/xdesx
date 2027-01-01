@@ -2,6 +2,14 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"自动启动项","Startup Items","自動啟動項"},
+        {"添加启动项","Add Startup Items","加入啟動項"},
+        {"启动桌面时打开所选应用。所有屏幕共用此列表，最多一个应用可全屏启动。","Open selected apps when the desktop starts. This list applies to all displays. One app can open in full screen.","啟動桌面時開啟所選的應用程式。所有螢幕共用此清單，最多一個應用程式可全螢幕啟動。"},
+        {"从自动启动移除","Remove from Startup Items","從自動啟動移除"},
+        {"添加到自动启动","Add to Startup Items","加入自動啟動"},
+        {"窗口","Window","視窗"},
+        {"（不可用）"," (unavailable)","（無法使用）"},
+        {"已将“%s”改为窗口启动。","“%s” will now open in a window.","已將「%s」改為視窗啟動。"},
         {"已安装","Installed","已安裝"},
         {"下载已暂停，可继续下载","Download paused. You can resume it at any time.","下載已暫停，可繼續下載"},
         {"后台与电量","Background activity and battery","背景活動與電量"},

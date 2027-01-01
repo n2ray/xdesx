@@ -1,0 +1,22 @@
+<resources>
+    <string name="xu_skip_startup">Skip startup items next time</string>
+    <string name="xu_games_title">Game controls</string>
+    <string name="xu_games_touchpad">Return to touchpad</string>
+    <string name="xu_games_gamepad">Virtual gamepad</string>
+    <string name="xu_games_custom">Custom key overlay</string>
+    <string name="xu_games_unavailable">Open a desktop or game and exit keyboard and mouse passthrough first.</string>
+    <string name="xu_games_fullscreen">For a virtual gamepad or mapped touch, open an Android game in fullscreen. Use mapped keys and mouse controls for Linux games.</string>
+    <string name="xu_games_inner">Controls appear over your desktop. Use the controls menu to edit or exit.</string>
+    <string name="xu_games_outer">The phone turns sideways. Controls stay on this phone.</string>
+    <string name="xu_record_scope">This output includes visible windows and notifications. Recordings are silent. Switching displays stops recording. Screenshots go to Pictures/xdesx and videos to Movies/xdesx.</string>
+    <string name="xu_capture_layers">Windows are drawn on separate layers. To capture them together, switch rendering for this session. Frame rate may drop.</string>
+    <string name="xu_capture_switch">Use compatibility rendering</string>
+    <string name="xu_screenshot">Take screenshot</string>
+    <string name="xu_record_start">Start recording</string>
+    <string name="xu_record_stop">Stop and save</string>
+    <string name="xu_record_active">Recording</string>
+    <string name="xu_record_saving">Saving recording…</string>
+    <string name="xu_record_view">View last capture</string>
+    <string name="xu_record_share">Share last capture</string>
+    <string name="xu_record_open_failed">Unable to open the saved file.</string>
+</resources>

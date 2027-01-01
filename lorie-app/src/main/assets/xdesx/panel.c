@@ -70,6 +70,10 @@ typedef struct {
     int xi_opcode;
     GtkWidget *starting; // names the application being opened, hidden otherwise
     guint starting_timer;
+    GKeyFile *startup;
+    char *startup_full;
+    guint startup_timer,startup_wait;
+    gboolean startup_interrupted;
     guint tasks_idle, relayout_timer;
     gboolean tasks_rebuild;
     GtkWidget *bar;      // the panel's own box: its next allocation is where the popups re-anchor
@@ -225,14 +229,18 @@ static void command(GtkWidget *menu,const char *name,const char *value) {
     g_object_set_data_full(G_OBJECT(i),"action",g_strdup(value),g_free);
     g_signal_connect(i,"activate",G_CALLBACK(selected),NULL);
 }
-static void launch_window(const char *id,gboolean fixed1080,gboolean fullscreen) {
+static gboolean launch_client(const char *id,gboolean fixed1080,const char *mode) {
     char *title=g_build_filename(g_get_home_dir(),"titles",id,NULL);
     char *argv[6]={"xdesx-window",(char*)id,title,NULL,NULL,NULL};
     int n=3;
     if(fixed1080) argv[n++]="--fixed-1080";
-    if(fullscreen) argv[n++]="--fullscreen";
-    g_spawn_async(NULL,argv,NULL,G_SPAWN_SEARCH_PATH,NULL,NULL,NULL,NULL);
+    if(mode) argv[n++]=(char *)mode;
+    gboolean started=g_spawn_async(NULL,argv,NULL,G_SPAWN_SEARCH_PATH,NULL,NULL,NULL,NULL);
     g_free(title);
+    return started;
+}
+static gboolean launch_window(const char *id,gboolean fixed1080,gboolean fullscreen) {
+    return launch_client(id,fixed1080,fullscreen?"--fullscreen":NULL);
 }
 static void launch(GtkMenuItem *i,gpointer data){launch_window(data,FALSE,FALSE);}
 static void style_desktop(Panel *);
@@ -567,7 +575,10 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
     if (!g_strcmp0(target,"widgets-status") || (!g_strcmp0(name,"widgets-status") && e==G_FILE_MONITOR_EVENT_MOVED_IN)) picker_status(p);
     if (!g_strcmp0(target,"widgets-ready") || (!g_strcmp0(name,"widgets-ready") && e==G_FILE_MONITOR_EVENT_MOVED_IN)) widgets_connect(p);
     if (!g_strcmp0(name,"trim-icons") || !g_strcmp0(target,"trim-icons")) trim_launcher_icons(p);
-    if (g_strcmp0(name,"panel-state")==0 || g_strcmp0(target,"panel-state")==0) refresh(p);
+    if (!g_strcmp0(name,"panel-state") || !g_strcmp0(target,"panel-state")) {
+        refresh(p);
+        startup_check(p);
+    }
     if (!g_strcmp0(name,"wallpaper-update") || !g_strcmp0(target,"wallpaper-update")) queue_wallpaper(p,TRUE);
     if (!g_strcmp0(name,"notify-state") || !g_strcmp0(target,"notify-state")) {
         int previous=p->notify_names;notification_refresh(p);
@@ -599,9 +610,16 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
         load_ssh(linux_controls(p));
     if(p->settings && (!g_strcmp0(name,"ubuntu-battery") || !g_strcmp0(target,"ubuntu-battery")))
         load_battery(linux_controls(p));
+    if(!g_strcmp0(name,"apps.tsv") || !g_strcmp0(target,"apps.tsv") ||
+       !g_strcmp0(name,"ubuntu-apps") || !g_strcmp0(target,"ubuntu-apps") ||
+       !g_strcmp0(name,"mac-hosts") || !g_strcmp0(target,"mac-hosts")) {
+        startup_rows(p,NULL);
+        startup_check(p);
+    }
     g_free(name); g_free(target);
 }
 static void destroy(GtkWidget *dock,Panel *p) {
+    startup_clear(p);
     if (p->fullscreen_active) action("x-fullscreen-off");
     if(p->quick)gtk_widget_destroy(p->quick);
     if(p->picker)gtk_widget_destroy(((WidgetPicker*)p->picker)->window);
@@ -721,6 +739,11 @@ static Panel *construct(GtkWidget *dock) {
     p->screen=wnck_screen_get_default(); wnck_screen_force_update(p->screen);
     p->accessible_anchor_atom=XInternAtom(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),"_XDESX_ACCESSIBLE_INSERTION_RECT",False);
     p->anchor_atom=XInternAtom(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),"_XDESX_INSERTION_RECT",False);
+    if(g_getenv("XDESK_MENU") && g_strcmp0(g_getenv("XDESX_SKIP_STARTUP"),"1")) {
+        p->startup=startup_load();
+        g_autofree char *first=g_key_file_get_start_group(p->startup);
+        if(!first)startup_clear(p);
+    }
     watch_anchor_clicks(p);
     gdk_window_add_filter(NULL,anchor_event,p);
     queue_anchor(p);
@@ -755,6 +778,7 @@ static Panel *construct(GtkWidget *dock) {
     g_signal_connect(dock,"destroy",G_CALLBACK(destroy),p);
     gtk_widget_realize(dock);
     dock_layout(p);
+    startup_check(p);
     return p;
 }
 #ifndef XDESX_PANEL_TEST

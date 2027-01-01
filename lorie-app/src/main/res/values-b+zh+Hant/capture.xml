@@ -1,0 +1,7 @@
+<resources>
+    <string name="capture_unavailable">目前輸出暫不支援截圖與錄影</string>
+    <string name="capture_failed">無法儲存桌面截圖或錄影</string>
+    <string name="capture_limited">錄影已提前結束，已錄片段儲存在 Movies/xdesx</string>
+    <string name="capture_saved_photo">截圖已儲存至 Pictures/xdesx</string>
+    <string name="capture_saved_movie">錄影已儲存至 Movies/xdesx</string>
+</resources>

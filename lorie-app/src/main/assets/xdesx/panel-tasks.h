@@ -275,11 +275,17 @@ static void highlight_task(GtkWidget *button,gpointer active) {
 }
 static void starting_active(Panel *p,WnckWindow *w);
 static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p) {
-    starting_active(p,wnck_screen_get_active_window(screen));
-    action("x-active-changed");
+    WnckWindow *active=wnck_screen_get_active_window(screen);
+    starting_active(p,active);
+    const char *klass=active?wnck_window_get_class_group_name(active):NULL;
+    if(klass && *klass) {
+        g_autofree char *id=g_compute_checksum_for_string(G_CHECKSUM_MD5,klass,-1);
+        g_autofree char *op=g_strconcat("x-active-changed-",id,NULL);
+        action(op);
+    } else action("x-active-changed");
     queue_anchor(p);
     update_fullscreen(p);
-    gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(screen));
+    gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,active);
 }
 enum { TASK_TITLE=1, TASK_ICON=2 };
 static void tasks_visible(Panel *p) {
@@ -459,7 +465,9 @@ static void task_state(WnckWindow *w,WnckWindowState changed,WnckWindowState sta
 }
 static void task_opened(WnckScreen *s,WnckWindow *w,Panel *p) {
     (void)s;
-    if (p->starting_timer && !wnck_window_is_skip_tasklist(w)) starting_done(p);
+    if (wnck_window_is_skip_tasklist(w))return;
+    if (p->starting_timer)starting_done(p);
+    if(p->startup_wait && !--p->startup_wait)startup_finish(p);
 }
 static void watch_task(WnckScreen *s,WnckWindow *w,Panel *p) {
     g_signal_connect(w,"name-changed",G_CALLBACK(task_name_changed),p);

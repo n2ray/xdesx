@@ -28,6 +28,12 @@ import java.util.Locale;
 /** Phone-only controls. The session owns the timeout, fullscreen transitions and IME. */
 final class XdesxPhoneControls {
     interface Actions {
+        boolean canPlay();
+        boolean playing();
+        void gameControls(boolean custom);
+        void touchpad();
+        void prepareCapture();
+        boolean canSwitchRenderer();
         boolean landscapeTrackpad();
         void setLandscapeTrackpad(boolean enabled);
         boolean leaveFullscreenOnChange();
@@ -61,7 +67,7 @@ final class XdesxPhoneControls {
     }
 
     private enum RowKind { ACTION, PAGE, DESTRUCTIVE }
-    private enum Page { MORE, PLATFORM, APPS, GUIDE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END, QUIT }
+    private enum Page { MORE, CAPTURE, CONTROLS, PLATFORM, APPS, GUIDE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END, QUIT }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -74,6 +80,8 @@ final class XdesxPhoneControls {
     private String shownPlatform;
     private boolean touched, late;
     private final PhoneControlBar bar;
+    private final DesktopCapture capture;
+    private android.widget.Chronometer timer;
     private final LinearLayout root;
     private boolean rail,railLeft;
     private final PhoneFunctionKeys functionKeys;
@@ -91,11 +99,12 @@ final class XdesxPhoneControls {
     private PhoneKeyEditor keyEditor;
     private Dialog nameForm;
 
-    XdesxPhoneControls(Activity host, LinearLayout root, PhoneFunctionKeys functionKeys, Actions actions) {
+    XdesxPhoneControls(Activity host, LinearLayout root, PhoneFunctionKeys functionKeys, DesktopCapture capture, Actions actions) {
         this.host = host;
         platform = OpenPlatform.get(host);
         platform.listen(platformChanged);
         this.functionKeys = functionKeys;
+        this.capture = capture;
         this.actions = actions;
         this.root=root;
         AudioRoute.get(host).setListener(new AudioRoute.Listener() {
@@ -147,7 +156,7 @@ final class XdesxPhoneControls {
         boolean toolbar = appearance || fullscreen != this.fullscreen || nativeApp != this.nativeApp ||
                 gameAvailable != this.gameAvailable || gameActive != this.gameActive || keyboardVisible != this.keyboardVisible ||
                 actions.usingPhoneDesktop() != phoneDesktop;
-        boolean refreshSheet = appearance || minutes != idleMinutes || (page == Page.MORE && nativeApp != this.nativeApp);
+        boolean refreshSheet = appearance || minutes != idleMinutes || ((page == Page.MORE || page == Page.CONTROLS || page == Page.CAPTURE) && nativeApp != this.nativeApp);
         palette = Style.desktopPalette;
         dark = night;
         locale = l;
@@ -188,6 +197,7 @@ final class XdesxPhoneControls {
     }
 
     void close() {
+        if (timer != null) timer.stop();
         platform.forget(platformChanged);
         AudioRoute.get(host).setListener(null);
         if (sheet != null) sheet.dismiss();
@@ -234,6 +244,7 @@ final class XdesxPhoneControls {
     }
 
     private void renderBar() {
+        if (timer != null) { timer.stop(); timer = null; }
         bar.removeAllViews();
         bar.setBackgroundColor(Style.SURFACE_RAISED);
         if (rail) bar.setPadding(0,0,0,0);
@@ -243,6 +254,7 @@ final class XdesxPhoneControls {
             functionKeys.toggle();
             renderBar();
         });
+        if (capture.recording()) addTimer();
         if (fullscreen) barAction(R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, true, actions::exitFullscreen);
         if (gameAvailable) barAction(gameActive ? R.string.xu_pad_exit_game : R.string.xu_direct_game_input,
                 R.drawable.xu_bar_game, gameActive, actions::toggleGame);
@@ -322,6 +334,102 @@ final class XdesxPhoneControls {
             }
         }));
         switchRow(body,R.string.xu_update_auto,0,update.automatic(),update::setAutomatic);
+    }
+
+    void showCapture() {
+        actions.prepareCapture();
+        show(Page.CAPTURE);
+    }
+
+    void captureChanged() {
+        if (host.isFinishing() || host.isDestroyed()) return;
+        if ((timer != null) != capture.recording()) renderBar();
+        if (showing() && page == Page.CAPTURE) renderSheet();
+    }
+
+    private void addTimer() {
+        timer = new android.widget.Chronometer(host);
+        timer.setBase(capture.startedAt());
+        timer.setTextSize(11);
+        timer.setTextColor(danger());
+        timer.setGravity(Gravity.CENTER);
+        timer.setCompoundDrawables(null,icon(R.drawable.xu_record_stop,danger(),14),null,null);
+        timer.setContentDescription(text(R.string.xu_record_stop));
+        timer.setTooltipText(text(R.string.xu_record_stop));
+        timer.setTag(6);
+        timer.setTag(R.drawable.xu_pad_more,R.drawable.xu_record_stop);
+        timer.setOnClickListener(v -> capture.stop());
+        bar.addView(timer,rail ? new LinearLayout.LayoutParams(MATCH,dp(ClassicTheme.RAIL_BUTTON_DP)) :
+                new LinearLayout.LayoutParams(0,dp(48),1));
+        timer.start();
+    }
+
+    private void gamePage(LinearLayout body) {
+        if (actions.playing()) row(body,text(R.string.xu_games_touchpad),R.drawable.xu_trackpad,
+                null,RowKind.ACTION,() -> run(actions::touchpad));
+        if (!actions.canPlay()) {
+            note(body,text(R.string.xu_games_unavailable));
+            return;
+        }
+        if (nativeApp) row(body,text(R.string.xu_games_gamepad),R.drawable.xu_gamepad,
+                null,RowKind.ACTION,() -> run(() -> actions.gameControls(false)));
+        else note(body,text(R.string.xu_games_fullscreen));
+        row(body,text(R.string.xu_games_custom),R.drawable.xu_fn_keys,
+                null,RowKind.ACTION,() -> run(() -> actions.gameControls(true)));
+        note(body,text(phoneDesktop ? R.string.xu_games_inner : R.string.xu_games_outer));
+    }
+
+    private void capturePage(LinearLayout body) {
+        String source = actions.displaySummary();
+        if (!source.isEmpty()) note(body,source);
+        if (capture.available()) {
+            note(body,text(R.string.xu_record_scope));
+            row(body,text(R.string.xu_screenshot),R.drawable.xd_ic_display,null,RowKind.ACTION,
+                    () -> run(capture::screenshot));
+            if (!capture.recording() && !capture.busy())
+                row(body,text(R.string.xu_record_start),R.drawable.xu_record,null,RowKind.ACTION,
+                        () -> run(capture::start));
+        } else if (actions.canSwitchRenderer()) {
+            note(body,text(R.string.xu_capture_layers));
+            row(body,text(R.string.xu_capture_switch),R.drawable.xd_ic_display,null,RowKind.ACTION,() -> {
+                if (!actions.canSwitchRenderer() || !actions.restoreDisplay()) {
+                    android.widget.Toast.makeText(host,text(R.string.xu_desktop_recovery_failed),
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // A request alone never authorizes capture. The WM must have repainted this same surface.
+                body.postDelayed(() -> {
+                    if (showing() && page == Page.CAPTURE) {
+                        actions.prepareCapture();
+                        if (!capture.available()) renderSheet();
+                    }
+                },1000);
+            });
+        } else note(body,text(R.string.capture_unavailable));
+        if (capture.recording())
+            row(body,text(R.string.xu_record_stop),R.drawable.xu_record_stop,null,RowKind.DESTRUCTIVE,
+                    () -> run(capture::stop));
+        else if (capture.busy()) note(body,text(R.string.xu_record_saving));
+        android.net.Uri saved = capture.lastSaved();
+        if (saved != null) {
+            row(body,text(R.string.xu_record_view),0,null,RowKind.ACTION,() -> openSaved(saved,false));
+            row(body,text(R.string.xu_record_share),0,null,RowKind.ACTION,() -> openSaved(saved,true));
+        }
+    }
+
+    private void openSaved(android.net.Uri uri,boolean share) {
+        try {
+            android.content.Intent intent;
+            if (share) {
+                intent = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType(host.getContentResolver().getType(uri))
+                        .putExtra(android.content.Intent.EXTRA_STREAM,uri);
+            } else intent = new android.content.Intent(android.content.Intent.ACTION_VIEW,uri);
+            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            host.startActivity(share ? android.content.Intent.createChooser(intent,null) : intent);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(host,text(R.string.xu_record_open_failed),android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void barAction(int title, int image, boolean active, Runnable click) {
@@ -452,7 +560,8 @@ final class XdesxPhoneControls {
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
-        int title = page == Page.PLATFORM ? R.string.ai_title :
+        int title = page == Page.CAPTURE ? R.string.xd_pad_capture : page == Page.CONTROLS ? R.string.xu_games_title :
+                page == Page.PLATFORM ? R.string.ai_title :
                 page == Page.APPS ? R.string.ai_apps : page == Page.GUIDE ? R.string.ai_guide :
                 page == Page.QUIT ? R.string.xu_quit_app : page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
                 page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_pad_more;
@@ -496,6 +605,10 @@ final class XdesxPhoneControls {
         }
         if (page == Page.PLATFORM || platformChild()) {
             platformPage(body);
+        } else if (page == Page.CAPTURE) {
+            capturePage(body);
+        } else if (page == Page.CONTROLS) {
+            gamePage(body);
         } else if (page == Page.QUIT) {
             note(body,text(R.string.xu_confirm_quit));
             row(body,text(R.string.xu_quit_app),R.drawable.xu_bar_quit,null,RowKind.DESTRUCTIVE,() -> {
@@ -554,6 +667,9 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),RowKind.PAGE,() -> show(Page.TIMEOUT));
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
+            android.content.SharedPreferences phone = host.getSharedPreferences("xdesx-phone",Context.MODE_PRIVATE);
+            switchRow(body,R.string.xu_skip_startup,0,phone.getBoolean(XdesxRuntime.SKIP_STARTUP,false),
+                    on -> phone.edit().putBoolean(XdesxRuntime.SKIP_STARTUP,on).apply());
             section(body,R.string.xu_desktop_graphics);
             android.content.SharedPreferences graphics=host.getSharedPreferences(
                     DesktopExperiment.GRAPHICS,android.content.Context.MODE_PRIVATE);
@@ -641,6 +757,9 @@ final class XdesxPhoneControls {
             });
             wireless.setEnabled(!cable);
             if (cable) wireless.setAlpha(.5f);
+            row(devices,text(R.string.xu_games_title),R.drawable.xu_gamepad,null,RowKind.PAGE,() -> show(Page.CONTROLS));
+            row(devices,text(R.string.xd_pad_capture),R.drawable.xu_record,
+                    capture.recording() ? text(R.string.xu_record_active) : null,RowKind.PAGE,this::showCapture);
             row(devices,text(R.string.xu_screen),R.drawable.xd_ic_display,null,RowKind.PAGE,() -> show(Page.SCREEN));
             row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,profileName(functionKeys.profiles.current()),RowKind.PAGE,() -> show(Page.KEYS));
             AudioRoute route = AudioRoute.get(host);

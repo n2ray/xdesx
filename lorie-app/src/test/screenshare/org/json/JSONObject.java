@@ -65,6 +65,21 @@ public class JSONObject {
         return value instanceof Boolean ? (Boolean)value : fallback;
     }
 
+    public JSONObject optJSONObject(String key) {
+        Object value=values.get(key);
+        return value instanceof JSONObject ? (JSONObject)value : null;
+    }
+
+    public double getDouble(String key) throws JSONException {
+        try { return Double.parseDouble(String.valueOf(get(key))); }
+        catch (NumberFormatException e) { throw new JSONException("not a number: " + key); }
+    }
+
+    public double optDouble(String key, double fallback) {
+        try { return getDouble(key); }
+        catch (JSONException e) { return fallback; }
+    }
+
     public long getLong(String key) throws JSONException { return Json.integer(get(key)); }
 
     public int getInt(String key) throws JSONException { return (int)Json.integer(get(key)); }

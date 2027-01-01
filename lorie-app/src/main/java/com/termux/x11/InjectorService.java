@@ -1400,13 +1400,14 @@ public class InjectorService extends IInjector.Stub {
     // banking app): the system then hides every pointer it knows, ours included, so the desktop mouse gets one drawn
     // here. Whichever window is secure decides, not which application it is.
     private void watchSecureCursor(int display, EvdevReader owner) {
-        if (desktopDevices == null) return;
         try {
             secureWatch = new FullscreenSecureWatch(display, secure -> post(() -> {
                 synchronized (appDisplays) {
                     if (fullscreenMouse != owner || secureWatch == null) return;
                     secureWindow = secure;
-                    updateSecurePointer();
+                    if (desktopDevices != null) updateSecurePointer();
+                    IInjectorListener events = listener;
+                    if (events != null) events.onFullscreenSecure(xdesxFullscreenWindow, secure);
                 }
             }));
             secureWatch.start();
@@ -1706,8 +1707,17 @@ public class InjectorService extends IInjector.Stub {
         android.graphics.Point size = new android.graphics.Point();
         synchronized (appDisplays) {
             VirtualDisplay vd = appDisplays.get(display);
-            if (vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return null;
-            vd.getDisplay().getRealSize(size);
+            if (display > 0 && display == xdesxNativeDisplay && pkg != null && pkg.equals(ownedFullscreenPackage)) {
+                try {
+                    android.view.Display output = AppDisplay.shellContext()
+                            .getSystemService(android.hardware.display.DisplayManager.class).getDisplay(display);
+                    if (output == null) return null;
+                    output.getRealSize(size);
+                } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+            } else {
+                if (vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return null;
+                vd.getDisplay().getRealSize(size);
+            }
         }
         return TaskMover.portraitBounds(display, pkg, size.x, size.y);
     }

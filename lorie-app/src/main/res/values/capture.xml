@@ -1,0 +1,7 @@
+<resources>
+    <string name="capture_unavailable">Capture is unavailable for this output</string>
+    <string name="capture_failed">Unable to save the desktop capture</string>
+    <string name="capture_limited">Recording stopped early. Saved the available clip to Movies/xdesx.</string>
+    <string name="capture_saved_photo">Saved to Pictures/xdesx</string>
+    <string name="capture_saved_movie">Saved to Movies/xdesx</string>
+</resources>

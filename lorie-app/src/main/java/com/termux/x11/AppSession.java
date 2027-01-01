@@ -214,6 +214,7 @@ final class AppSession {
             ShareHub.get(context).phone(text);
         }
         @Override public void onReturnToWindow(int window) {}
+        @Override public void onFullscreenSecure(int window, boolean secure) {}
         @Override public void onGameMode(final boolean on) {
             ui.post(() -> {
                 gameMode = on;

@@ -1,0 +1,22 @@
+<resources>
+    <string name="xu_skip_startup">下次啟動時略過自動啟動項目</string>
+    <string name="xu_games_title">遊戲操控</string>
+    <string name="xu_games_touchpad">返回觸控板</string>
+    <string name="xu_games_gamepad">虛擬遊戲手把</string>
+    <string name="xu_games_custom">自訂按鍵浮層</string>
+    <string name="xu_games_unavailable">請先開啟桌面或遊戲，並結束鍵鼠直通。</string>
+    <string name="xu_games_fullscreen">Android 遊戲全螢幕後可使用虛擬手把和觸控映射。Linux 遊戲可用鍵鼠映射。</string>
+    <string name="xu_games_inner">控制項會浮在手機桌面上，從浮層選單編輯或離開。</string>
+    <string name="xu_games_outer">手機將切換為橫向，控制項只顯示在手機上。</string>
+    <string name="xu_record_scope">將儲存目前輸出上的視窗和可見通知。錄影不含聲音，切換螢幕時停止。 截圖儲存在 Pictures/xdesx，錄影儲存在 Movies/xdesx。</string>
+    <string name="xu_capture_layers">目前的桌面視窗分層繪製。切換後可嘗試錄製完整桌面，影格率可能降低。重新開啟桌面後恢復。</string>
+    <string name="xu_capture_switch">本次改用相容繪製</string>
+    <string name="xu_screenshot">截圖</string>
+    <string name="xu_record_start">開始錄影</string>
+    <string name="xu_record_stop">停止並儲存</string>
+    <string name="xu_record_active">錄影中</string>
+    <string name="xu_record_saving">正在儲存影片…</string>
+    <string name="xu_record_view">查看最近一次儲存的內容</string>
+    <string name="xu_record_share">分享最近一次儲存的內容</string>
+    <string name="xu_record_open_failed">無法開啟已儲存的檔案。</string>
+</resources>
