@@ -38,9 +38,18 @@ public class DesktopService extends Service {
         android.content.Context app = c.getApplicationContext();
         // Before deciding: whatever ended may be the last thing that needed the CPU, see updateWakeLock
         updateWakeLock(app);
-        if (DashboardActivity.isAlive() || AppSession.get(app).isActive() || DesktopSession.get(app).isActive()
-            || WebServer.get(app).isRunning()) return;
-        app.stopService(new Intent(app, DesktopService.class));
+        // A queued web shutdown can run before the receiver's first onStartCommand.
+        // Android treats stopping a pending foreground service as an app crash.
+        if (running && isIdle(app)) stop(app);
+    }
+
+    private static boolean isIdle(android.content.Context app) {
+        return !DashboardActivity.isAlive() && !AppSession.get(app).isActive() && !DesktopSession.get(app).isActive()
+            && !WebServer.get(app).isRunning() && !WirelessDisplay.get(app).isActive();
+    }
+
+    private static void stop(android.content.Context app) {
+        if (app.stopService(new Intent(app, DesktopService.class))) running = false;
     }
 
     /**
@@ -84,8 +93,6 @@ public class DesktopService extends Service {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xdesx:session");
             wakeLock.setReferenceCounted(false);
         }
-        updateWakeLock(this);
-        running = true;
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -109,6 +116,9 @@ public class DesktopService extends Service {
             .setOngoing(true)
             .build();
         startForeground(NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        running = true;
+        // A connection can fail or be cancelled before Android delivers this start.
+        if (isIdle(this) && stopSelfResult(startId)) running = false;
         // A session may have started without the service having been created by it (dashboard, web listener)
         updateWakeLock(this);
         // 进程被杀后会话也没了，不要让系统空跑地重启服务
@@ -146,7 +156,7 @@ public class DesktopService extends Service {
         AppSession.get(app).endSession(external, () -> {
             DesktopSession.get(app).abandon();
             DashboardActivity.closeIfAlive();
-            app.stopService(new Intent(app, DesktopService.class));
+            if (running) stop(app);
             ending = false;
         });
     }
