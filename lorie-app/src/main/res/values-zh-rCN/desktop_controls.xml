@@ -19,4 +19,8 @@
     <string name="xu_record_view">查看最近一次保存的内容</string>
     <string name="xu_record_share">分享最近一次保存的内容</string>
     <string name="xu_record_open_failed">无法打开已保存的文件。</string>
+    <string name="xu_capture_tools">截图录屏浮条</string>
+    <string name="xu_capture_hide">收起截图录屏浮条</string>
+    <string name="xu_capture_drag">拖动截图录屏浮条，双击复位</string>
+    <string name="xu_record_short">录制</string>
 </resources>

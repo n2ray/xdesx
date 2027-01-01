@@ -464,7 +464,16 @@ int main(int argc, char **argv) {
                 if (e.xclient.data.l[0]==1 && !event(ctrl,10,0,0)) return 1;
             }
             if (e.type==ClientMessage && e.xclient.message_type==wm && e.xclient.format==32) {
-                if ((Atom)e.xclient.data.l[0]==del) return 0;
+                if ((Atom)e.xclient.data.l[0]==del) {
+                    // The control and frame sockets have independent readers.
+                    // Remove the window immediately, but keep the frame socket
+                    // alive until Android has observed CLOSE and closed control.
+                    XDestroyWindow(d,win);
+                    XFlush(d);
+                    if (!event(ctrl,0,0,0)) return 1;
+                    struct pollfd closing={ctrl,0,0}; // HUP only; bound an unresponsive peer
+                    return poll(&closing,1,1000)>0 ? 0 : 1;
+                }
                 if ((Atom)e.xclient.data.l[0]==full && !event(ctrl,7,0,0)) return 1;
             }
             if (e.type==PropertyNotify && e.xproperty.atom==wm_state) {

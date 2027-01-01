@@ -166,8 +166,7 @@ final class GamepadLayout {
 
     // ---- where things are, in pixels of a W x H screen ----
 
-    /** All controls larger on a small screen, so a face button is at least MIN_MM wide. ydpi: the screen's. */
-    // Keep both thumb clusters apart even on portrait and 4:3 displays.
+    /** Keep both thumb clusters apart even on portrait and 4:3 displays. */
     static float unit(float W,float H) { return Math.min(H,W/2.1f); }
 
     static float sizeFactor(float H, float ydpi) {
@@ -187,10 +186,15 @@ final class GamepadLayout {
             b[0] = c.anchor * W + c.x * unit;
             b[1] = c.y * H;
         }
-        b[2] = c.w * unit * factor * scale[i] / 2;
-        b[3] = c.h * unit * factor * scale[i] / 2;
-        b[0]=clamp(b[0],b[2],W-b[2]);
-        b[1]=clamp(b[1],b[3],H-b[3]);
+        // Preserve saved coordinates, but leave room for the outline and gesture edges.
+        float inset=unit*.025f;
+        float size=unit*factor*scale[i]/2;
+        if (c.kind==MENU) size=Math.max(size,unit*.68f);
+        if (!moved[i] && scale[i]==1f && c.anchor!=.5f && c.w>c.h) size=Math.min(size,unit*.535f);
+        b[2]=Math.min(c.w*size,W/2-inset);
+        b[3]=Math.min(c.h*size,H/2-inset);
+        b[0]=clamp(b[0],b[2]+inset,W-b[2]-inset);
+        b[1]=clamp(b[1],b[3]+inset,H-b[3]-inset);
     }
 
     static float corner(int i, float[] b) {
@@ -206,12 +210,13 @@ final class GamepadLayout {
         return (float) Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - rad;
     }
 
-    /** How far outside its edge a control still takes a touch: a button a quarter of its size (at least REACH_MIN), a stick or the d-pad half. */
+    /** Keep edges forgiving while leaving the gaps usable by the underlying desktop. */
     static float reach(int i, float[] b, float H, float factor) {
         float m = Math.min(b[2], b[3]);
         int k = CONTROLS[i].kind;
-        if (k == BUTTON || k == TRIGGER || k == MENU) return Math.max(m * 0.25f, REACH_MIN * H * factor - m);
-        return m * 0.5f;
+        if (k == MENU) return 0;
+        if (k == BUTTON || k == TRIGGER) return Math.max(m * 0.22f, REACH_MIN * H * factor - m);
+        return m * 0.18f;
     }
 
     /**
@@ -229,6 +234,7 @@ final class GamepadLayout {
             if (d > reach(i, tmp, unit(W,H), factor)) continue;
             // Inside beats near; among those inside, the smaller control (a button over a stick's edge)
             float score = d < 0 ? -1e6f + Math.min(tmp[2], tmp[3]) : d;
+            if (hidden[i]) score+=1e4f;
             if (score < bestScore) {
                 bestScore = score;
                 best = i;

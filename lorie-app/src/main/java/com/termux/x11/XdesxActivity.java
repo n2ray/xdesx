@@ -1742,7 +1742,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 setRequestedOrientation(wide ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             }
             syncPhoneImeFocus(wantedRoute());
-        }, () -> controls.showCapture());
+        }, () -> controls.quickCapture());
         controls=new XdesxPhoneControls(this,column,functionKeys,recorder,new XdesxPhoneControls.Actions() {
             public boolean canPlay(){return gamesAvailable();}
             public boolean playing(){return games.active();}

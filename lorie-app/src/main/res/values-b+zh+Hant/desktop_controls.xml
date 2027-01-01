@@ -19,4 +19,8 @@
     <string name="xu_record_view">查看最近一次儲存的內容</string>
     <string name="xu_record_share">分享最近一次儲存的內容</string>
     <string name="xu_record_open_failed">無法開啟已儲存的檔案。</string>
+    <string name="xu_capture_tools">截圖錄影浮動列</string>
+    <string name="xu_capture_hide">收合截圖錄影浮動列</string>
+    <string name="xu_capture_drag">拖曳截圖錄影浮動列，點兩下重設位置</string>
+    <string name="xu_record_short">錄影</string>
 </resources>

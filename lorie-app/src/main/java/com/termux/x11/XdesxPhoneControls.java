@@ -82,6 +82,7 @@ final class XdesxPhoneControls {
     private final PhoneControlBar bar;
     private final DesktopCapture capture;
     private android.widget.Chronometer timer;
+    private CaptureToolbar captureTools;
     private final LinearLayout root;
     private boolean rail,railLeft;
     private final PhoneFunctionKeys functionKeys;
@@ -175,6 +176,7 @@ final class XdesxPhoneControls {
             local.setLocale(l);
             labels = host.createConfigurationContext(local);
         }
+        if (appearance && captureTools != null) captureTools.style(labels,dark);
         if (toolbar) renderBar();
         if (page==Page.QUIT && !nativeApp) {
             quit=null;
@@ -254,7 +256,10 @@ final class XdesxPhoneControls {
             functionKeys.toggle();
             renderBar();
         });
-        if (capture.recording()) addTimer();
+        if (capture.recording() && !toolsVisible()) addTimer();
+        else if (phoneDesktop || nativeApp || actions.onCable() || capture.available() || toolsVisible())
+            barAction(R.string.xu_capture_tools,R.drawable.xu_camera,toolsVisible(),
+                    () -> { if (toolsVisible()) hideCaptureTools(); else quickCapture(); });
         if (fullscreen) barAction(R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, true, actions::exitFullscreen);
         if (gameAvailable) barAction(gameActive ? R.string.xu_pad_exit_game : R.string.xu_direct_game_input,
                 R.drawable.xu_bar_game, gameActive, actions::toggleGame);
@@ -341,9 +346,33 @@ final class XdesxPhoneControls {
         show(Page.CAPTURE);
     }
 
+    private boolean toolsVisible() {
+        return captureTools != null && captureTools.getVisibility()==View.VISIBLE;
+    }
+
+    private void hideCaptureTools() {
+        captureTools.setVisibility(View.GONE);
+        renderBar(); // Keep stop and elapsed time on the rail even when the strip is closed.
+    }
+
+    void quickCapture() {
+        actions.prepareCapture();
+        if (!capture.available()) { show(Page.CAPTURE); return; }
+        if (captureTools==null) {
+            captureTools=new CaptureToolbar(functionKeys,bar,capture,
+                    this::showCapture,this::hideCaptureTools);
+            captureTools.style(labels,dark);
+        } else captureTools.update(labels);
+        captureTools.setVisibility(View.VISIBLE);
+        renderBar();
+    }
+
     void captureChanged() {
         if (host.isFinishing() || host.isDestroyed()) return;
-        if ((timer != null) != capture.recording()) renderBar();
+        if (toolsVisible()) {
+            if (capture.available()) captureTools.update(labels);
+            else hideCaptureTools();
+        } else if ((timer != null) != capture.recording()) renderBar();
         if (showing() && page == Page.CAPTURE) renderSheet();
     }
 
@@ -356,7 +385,7 @@ final class XdesxPhoneControls {
         timer.setCompoundDrawables(null,icon(R.drawable.xu_record_stop,danger(),14),null,null);
         timer.setContentDescription(text(R.string.xu_record_stop));
         timer.setTooltipText(text(R.string.xu_record_stop));
-        timer.setTag(6);
+        timer.setTag(7);
         timer.setTag(R.drawable.xu_pad_more,R.drawable.xu_record_stop);
         timer.setOnClickListener(v -> capture.stop());
         bar.addView(timer,rail ? new LinearLayout.LayoutParams(MATCH,dp(ClassicTheme.RAIL_BUTTON_DP)) :
@@ -384,7 +413,10 @@ final class XdesxPhoneControls {
         if (!source.isEmpty()) note(body,source);
         if (capture.available()) {
             note(body,text(R.string.xu_record_scope));
-            row(body,text(R.string.xu_screenshot),R.drawable.xd_ic_display,null,RowKind.ACTION,
+            row(body,text(toolsVisible()?R.string.xu_capture_hide:R.string.xu_capture_tools),
+                    R.drawable.xu_record,null,RowKind.ACTION,
+                    () -> run(toolsVisible()?this::hideCaptureTools:this::quickCapture));
+            row(body,text(R.string.xu_screenshot),R.drawable.xu_camera,null,RowKind.ACTION,
                     () -> run(capture::screenshot));
             if (!capture.recording() && !capture.busy())
                 row(body,text(R.string.xu_record_start),R.drawable.xu_record,null,RowKind.ACTION,
@@ -737,7 +769,8 @@ final class XdesxPhoneControls {
             for(int i=0;i<bar.getChildCount();i++){
                 View key=bar.getChildAt(i);
                 if(key.getVisibility()==View.INVISIBLE && key.getContentDescription()!=null
-                        && !text(R.string.ai_title).contentEquals(key.getContentDescription()))
+                        && !text(R.string.ai_title).contentEquals(key.getContentDescription())
+                        && !text(R.string.xu_capture_tools).contentEquals(key.getContentDescription()))
                     row(devices,key.getContentDescription().toString(),(Integer)key.getTag(R.drawable.xu_pad_more),null,RowKind.ACTION,() -> run(key::performClick));
             }
             boolean usingPhone = actions.usingPhoneDesktop();

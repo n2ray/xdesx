@@ -289,7 +289,7 @@ jobs:
     - name: Toolchain
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev libwebp-dev xserver-xorg-core xserver-xorg-dev xserver-xorg-video-dummy
+        sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev libwebp-dev libx11-xcb-dev libxcb-dri3-dev libxkbcommon-dev xserver-xorg-core xserver-xorg-dev xserver-xorg-video-dummy
     - name: A hung game lets go of the pointer
       run: sh lorie/src/test/lost-grab/run.sh
     - name: A display closes while the mouse moves
@@ -300,6 +300,11 @@ jobs:
       run: bash tools/xdesx/wm/test-gtk.sh
     - name: Panel
       run: bash tools/xdesx/test-panel-events.sh
+    - name: Closing an Android proxy window releases both sockets in order
+      run: |
+        cc -O2 -D_GNU_SOURCE lorie-app/src/main/assets/xdesx/client.c -o "$RUNNER_TEMP/xdesx-window" \
+          $(pkg-config --cflags --libs x11 x11-xcb xrender xcb xcb-dri3 xcursor xi xkbcommon)
+        xvfb-run -a python3 tools/xdesx/test-window-close.py "$RUNNER_TEMP/xdesx-window"
     - name: Desktop settings, widgets and wallpaper
       run: bash tools/xdesx/test-desktop.sh
     - name: A hung or killed manager or panel comes back

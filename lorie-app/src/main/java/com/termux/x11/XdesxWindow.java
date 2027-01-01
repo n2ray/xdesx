@@ -287,6 +287,10 @@ final class XdesxWindow {
             sendAspect(0,direct==null ? 0 : -14); // Optional cookie request, no aspect hint.
             while (!stopped) {
                 int op=in.readInt(), x=in.readInt(), y=in.readInt();
+                if (op==0) { // WM_DELETE_WINDOW: publish shutdown before closing control releases the frame socket.
+                    stopped=true;
+                    break;
+                }
                 if (op==14) { proxyCookie=x; continue; }
                 if (op==15) { cpuFrames=x!=0; continue; }
                 if (op==8 && !mac()) setMinimized(x!=0);
@@ -329,7 +333,8 @@ final class XdesxWindow {
                     }
                 }
             }
-        } catch (EOFException ignored) {
+        } catch (EOFException e) {
+            if (!stopped) Log.e("Xdesx","unexpected X control EOF "+component,e);
         } catch (Exception e) { Log.e("Xdesx","window "+component,e); }
         finally {
             stopped=true; control=null;

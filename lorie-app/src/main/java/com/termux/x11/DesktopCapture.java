@@ -69,6 +69,7 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
                 view.getHolder().getSurface().isValid() && !view.getHolder().getSurfaceFrame().isEmpty();
     }
 
+    boolean takingPhoto() { return still != null; }
     boolean recording() { return movie != null && !movie.queue.closed(); }
     boolean busy() { return movie != null && movie.queue.closed(); }
     long startedAt() { return recording() ? movie.started : 0; }

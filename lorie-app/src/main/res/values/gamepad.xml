@@ -45,4 +45,8 @@
     <string name="xd_pad_look">Mouse movement</string>
     <string name="xd_pad_chord_hint">Optional modifiers above · M1 left, M2 middle, M3 right</string>
     <string name="xd_pad_controls_menu">Gamepad menu</string>
+    <string name="xd_pad_flip_toolbar">Move toolbar to the opposite edge</string>
+    <string name="xd_pad_left_stick">Left stick</string>
+    <string name="xd_pad_right_stick">Right stick</string>
+    <string name="xd_pad_dpad">D-pad</string>
 </resources>

@@ -118,7 +118,32 @@ public final class GamepadCheck {
         check(restored.bindings[0]==GamepadBinding.ORIGINAL && restored.fx[a]==.45f,"cancel edits");
     }
 
+    private static void edges() {
+        GamepadLayout layout=new GamepadLayout(GamepadLayout.STANDARD,"test");
+        float[] b=new float[4], tmp=new float[4];
+        int menu=GamepadLayout.index("menu"), stick=GamepadLayout.index("stick_l");
+        for (int[] viewport:new int[][]{{383,425},{854,383},{720,1440},{1920,1080}}) {
+            int w=viewport[0],h=viewport[1];
+            layout.reset();
+            for (int i=0;i<GamepadLayout.N;i++) {
+                if (layout.hidden[i]) continue;
+                layout.box(i,w,h,1.13f,b);
+                check(layout.hit(b[0],b[1],w,h,1.13f,false,tmp)==i,"control center "+i);
+                check(b[0]>b[2] && b[1]>b[3] && b[0]+b[2]<w && b[1]+b[3]<h,"safe inset "+i);
+            }
+            layout.box(menu,w,h,1.13f,b);
+            check(layout.hit(b[0],b[1]+b[3]+1,w,h,1.13f,false,tmp)!=menu,"avoid accidental menu");
+            layout.box(stick,w,h,1.13f,b);
+            check(layout.hit(b[0]+b[2]*1.3f,b[1],w,h,1.13f,false,tmp)!=stick,"stick outside pass through");
+            layout.scale[stick]=GamepadLayout.SCALE_MAX;
+            layout.moveTo(stick,w,h,w,h,1.13f);
+            layout.box(stick,w,h,1.13f,b);
+            check(b[0]+b[2]<w && b[1]+b[3]<h,"max-size stick outline");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        edges();
         migration();
         mapping();
         GamepadLayout layout = new GamepadLayout(GamepadLayout.STANDARD, "test");

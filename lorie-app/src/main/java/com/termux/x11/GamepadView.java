@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
 import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -38,7 +39,9 @@ final class GamepadView extends FrameLayout {
         void exit();
     }
 
-    private static final int PAD_COLOR = 0xFFE8ECF1, FACE_Y = 0xFFF2B33D;
+    // Unlike the app chrome, the controls can cover both black and white in the same frame.
+    private static final int INK=0xff08101d, CAP=0xff111d2e, WHITE=0xfff6f9ff,
+            ICE=0xff94e4ff, RIM=0xffdce9ff, SELECTED=0xff63e8ff;
     private final Host host;
     private final GamepadStore store;
     private final Pad pad;
@@ -71,8 +74,9 @@ final class GamepadView extends FrameLayout {
         menu = new LinearLayout(c);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(dp(6), dp(6), dp(6), dp(6));
-        menu.setBackground(Style.shell(c.getResources().getDisplayMetrics().density, 14));
         menuScroll = new ScrollView(c);
+        menuScroll.setBackground(Style.shell(c.getResources().getDisplayMetrics().density,14));
+        menuScroll.setElevation(dp(6));
         menuScroll.addView(menu, new ScrollView.LayoutParams(-1, -2));
         menuScroll.setVisibility(GONE);
         LayoutParams mp = new LayoutParams(dp(292), -2, Gravity.CENTER);
@@ -82,19 +86,27 @@ final class GamepadView extends FrameLayout {
         editBar = row(c);
         // A narrow screen clips a wide toolbar: it scrolls sideways rather than losing its last buttons
         editScroll = new HorizontalScrollView(c);
-        editScroll.setHorizontalScrollBarEnabled(false);
+        editScroll.setHorizontalScrollBarEnabled(true);
+        editScroll.setHorizontalFadingEdgeEnabled(true);
+        editScroll.setFadingEdgeLength(dp(14));
+        editScroll.setElevation(dp(5));
         editScroll.addView(editBar);
         LayoutParams bp = new LayoutParams(-1, -2, Gravity.TOP);
-        bp.topMargin = dp(8);
+        bp.setMargins(dp(6),dp(6),dp(6),dp(6));
         addView(editScroll, bp);
         editScroll.setVisibility(GONE);
         buildEditBar();
 
-        editHint = Style.label(c, "", 0xffd0d5df, 11);
+        editHint = Style.label(c, "", WHITE, 11);
         editHint.setGravity(Gravity.CENTER);
+        editHint.setPadding(dp(10),dp(4),dp(10),dp(4));
+        GradientDrawable hint=new GradientDrawable();
+        hint.setColor(0xe5111d2e);
+        hint.setCornerRadius(dp(12));
+        editHint.setBackground(hint);
         editHint.setVisibility(GONE);
-        LayoutParams hp = new LayoutParams(-1, -2, Gravity.BOTTOM);
-        hp.bottomMargin = dp(8);
+        LayoutParams hp = new LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        hp.setMargins(dp(6),dp(6),dp(6),dp(6));
         addView(editHint, hp);
     }
 
@@ -146,7 +158,7 @@ final class GamepadView extends FrameLayout {
         layout=store.forApp(pkg,custom);
         if (!host.nativePad() && layout.needsAndroid()) layout=store.find(GamepadLayout.KEYBOARD);
         checkTargets();
-        pad.invalidate();
+        pad.refreshLabels();
     }
 
     void hide() {
@@ -319,7 +331,7 @@ final class GamepadView extends FrameLayout {
         layout = l;
         store.useFor(pkg,l);
         checkTargets();
-        pad.invalidate();
+        pad.refreshLabels();
     }
 
     private void checkTargets() {
@@ -334,6 +346,8 @@ final class GamepadView extends FrameLayout {
     // ---- the editor ----
 
     private void buildEditBar() {
+        TextView swap=barButton(editBar,"⇅",0x207f7f7f,this::flipToolbar);
+        swap.setContentDescription(getContext().getString(R.string.xd_pad_flip_toolbar));
         barButton(editBar, R.string.xd_pad_cancel, () -> stopEditing(false));
         TextView done = barButton(editBar, R.string.xd_pad_done, Style.ACCENT, () -> stopEditing(true));
         done.setTextColor(Style.buttonText(Style.ACCENT));
@@ -376,6 +390,15 @@ final class GamepadView extends FrameLayout {
         showSelected();
     }
 
+    private void flipToolbar() {
+        LayoutParams bar=(LayoutParams)editScroll.getLayoutParams(), hint=(LayoutParams)editHint.getLayoutParams();
+        boolean top=bar.gravity==Gravity.TOP;
+        bar.gravity=top?Gravity.BOTTOM:Gravity.TOP;
+        hint.gravity=Gravity.CENTER_HORIZONTAL|(top?Gravity.TOP:Gravity.BOTTOM);
+        editScroll.setLayoutParams(bar);
+        editHint.setLayoutParams(hint);
+    }
+
     private GamepadLayout defaults() {
         return new GamepadLayout(host.nativePad()?layout.id:GamepadLayout.KEYBOARD,layout.name);
     }
@@ -411,7 +434,7 @@ final class GamepadView extends FrameLayout {
         selected = -1;
         editScroll.setVisibility(GONE);
         editHint.setVisibility(GONE);
-        pad.invalidate();
+        pad.refreshLabels();
     }
 
     private void showSelected() {
@@ -419,7 +442,10 @@ final class GamepadView extends FrameLayout {
             String name = "—";
             if (selected >= 0) {
                 GamepadLayout.Control c = GamepadLayout.CONTROLS[selected];
-                name = c.label.isEmpty() ? c.id : c.label;
+                if (c.kind==GamepadLayout.STICK_L) name=getContext().getString(R.string.xd_pad_left_stick);
+                else if (c.kind==GamepadLayout.STICK_R) name=getContext().getString(R.string.xd_pad_right_stick);
+                else if (c.kind==GamepadLayout.DPAD) name=getContext().getString(R.string.xd_pad_dpad);
+                else name=c.label;
                 if (layout.bindings[selected]!=GamepadBinding.ORIGINAL) name+=" → "+layout.bindings[selected].label;
             }
             editLabel.setText(getContext().getString(R.string.xd_pad_selected, name));
@@ -429,7 +455,7 @@ final class GamepadView extends FrameLayout {
             hideButton.setEnabled(selected >= 0 && GamepadLayout.CONTROLS[selected].kind != GamepadLayout.MENU);
             hideButton.setAlpha(selected >= 0 && GamepadLayout.CONTROLS[selected].kind != GamepadLayout.MENU ? 1f : 0.4f);
         }
-        pad.invalidate();
+        pad.refreshLabels();
     }
 
     private void trial() {
@@ -443,7 +469,7 @@ final class GamepadView extends FrameLayout {
         editScroll.scrollTo(0,0);
         editHint.setText(preview ? getContext().getString(R.string.xd_pad_trial_hint) :
                 getContext().getString(R.string.xd_pad_edit_hint,layout.name));
-        pad.invalidate();
+        pad.refreshLabels();
     }
 
     private void addKey() {
@@ -568,7 +594,12 @@ final class GamepadView extends FrameLayout {
     }
 
     private final class Pad extends View {
-        private final SparseArray<Touch> touches = new SparseArray<>();
+        private final SparseArray<Touch> touches = new SparseArray<>(GamepadLayout.N);
+        private final Touch[] fingers = new Touch[32]; // Android pointer IDs are 0..31.
+        private final float dp=getResources().getDisplayMetrics().density;
+        private final int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        private float sizeFactor=1;
+        private final String[] captions=new String[GamepadLayout.N];
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG),
             text = new Paint(Paint.ANTI_ALIAS_FLAG), dashed = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float[] b = new float[4], tmp = new float[4];
@@ -581,9 +612,9 @@ final class GamepadView extends FrameLayout {
             super(c);
             setClickable(true);
             setContentDescription(c.getString(R.string.xd_pad_controls_menu));
+            for (int i=0;i<fingers.length;i++) fingers[i]=new Touch();
             line.setStyle(Paint.Style.STROKE);
-
-            line.setStrokeWidth(Math.max(1f, Style.dp(c, 1.5f)));
+            line.setStrokeCap(Paint.Cap.ROUND);
             dashed.setStyle(Paint.Style.STROKE);
             dashed.setStrokeWidth(Math.max(1f, Style.dp(c, 1.5f)));
             dashed.setPathEffect(new DashPathEffect(new float[]{Style.dp(c, 6), Style.dp(c, 5)}, 0));
@@ -591,9 +622,17 @@ final class GamepadView extends FrameLayout {
             text.setFakeBoldText(true);
         }
 
-        private float factor() {
-            return Math.min(1.13f,GamepadLayout.sizeFactor(GamepadLayout.unit(getWidth(),getHeight()),
-                    getResources().getDisplayMetrics().ydpi));
+        /** Resolve the labels on a layout change, not during pointer movement. */
+        private void refreshLabels() {
+            for (int i=0;i<GamepadLayout.N;i++) {
+                GamepadBinding binding=layout.bindings[i];
+                String label=binding==GamepadBinding.ORIGINAL ? GamepadLayout.CONTROLS[i].label :
+                        binding.matches(aspect) ? binding.label : "!";
+                if (label.length()>5 && label.indexOf('+')>=0)
+                    label=label.replace("Ctrl+","⌃").replace("Shift+","⇧").replace("Alt+","⌥");
+                captions[i]=label;
+            }
+            invalidate();
         }
 
         void release() {
@@ -652,8 +691,9 @@ final class GamepadView extends FrameLayout {
                 return true;
             }
             if (editing && !preview) return editTouch(e);
-            float W = getWidth(), H = getHeight(), f = factor();
+            float W = getWidth(), H = getHeight(), f = sizeFactor;
             int a = e.getActionMasked();
+            if (a==MotionEvent.ACTION_DOWN && touches.size()>0) release();
             if (a == MotionEvent.ACTION_CANCEL) {
                 release();
                 return true;
@@ -672,7 +712,7 @@ final class GamepadView extends FrameLayout {
                 }
                 if (hit >= 0 && touchOf(hit)==null) {
                     if (store.haptics()) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                    Touch t = new Touch();
+                    Touch t=fingers[e.getPointerId(k)];
                     t.control = hit;
                     t.ox = t.x = x;
                     t.oy = t.y = y;
@@ -689,9 +729,10 @@ final class GamepadView extends FrameLayout {
                     // A face button slid off onto another: that one now (a thumb rolls from A to B)
                     if (GamepadLayout.CONTROLS[t.control].face() && layout.bindings[t.control]==GamepadBinding.ORIGINAL) {
                         int now = layout.hit(t.x, t.y, W, H, f, false, tmp);
-                        if (now >= 0 && now != t.control && GamepadLayout.CONTROLS[now].face() && layout.bindings[now]==GamepadBinding.ORIGINAL) {
+                        if (now >= 0 && now != t.control && GamepadLayout.CONTROLS[now].face() &&
+                                layout.bindings[now]==GamepadBinding.ORIGINAL && touchOf(now)==null) {
                             layout.box(now, W, H, f, tmp);
-                            if (GamepadLayout.sdf(now, tmp, t.x, t.y) < 0) t.control = now;
+                            if (GamepadLayout.sdf(now,tmp,t.x,t.y)<-tmp[2]*.12f) t.control=now;
                         }
                     }
                 }
@@ -770,7 +811,7 @@ final class GamepadView extends FrameLayout {
         }
 
         private boolean editTouch(MotionEvent e) {
-            float W = getWidth(), H = getHeight(), f = factor();
+            float W = getWidth(), H = getHeight(), f = sizeFactor;
             int a = e.getActionMasked();
             int k = e.getActionIndex();
             if (a == MotionEvent.ACTION_DOWN) {
@@ -781,7 +822,8 @@ final class GamepadView extends FrameLayout {
                 showSelected();
                 if (hit >= 0) {
                     layout.box(hit, W, H, f, b);
-                    Touch t = new Touch();
+                    Touch t=fingers[e.getPointerId(0)];
+                    t.dragging=false;
                     t.control = hit;
                     t.ox = x;
                     t.oy = y;
@@ -793,13 +835,13 @@ final class GamepadView extends FrameLayout {
                 Touch t = touches.get(e.getPointerId(0));
                 if (t == null) return true;
                 float x = e.getX(0), y = e.getY(0);
-                if (!t.dragging && Math.hypot(x - t.ox, y - t.oy) > GamepadLayout.GRID * H) t.dragging = true;
+                if (!t.dragging && Math.hypot(x - t.ox, y - t.oy) > slop) t.dragging = true;
                 if (t.dragging) {
                     layout.moveTo(t.control, x + t.dx, y + t.dy, W, H, f);
                     invalidate();
                 }
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL
-                    || a == MotionEvent.ACTION_POINTER_UP && e.getPointerId(k) == 0) {
+                    || a == MotionEvent.ACTION_POINTER_UP && touches.get(e.getPointerId(k))!=null) {
                 touches.clear();
             }
             return true;
@@ -808,144 +850,167 @@ final class GamepadView extends FrameLayout {
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             // The screen turned: fingers would be held by controls that moved
             if (touches.size() > 0) release();
+            sizeFactor=Math.min(1.13f,GamepadLayout.sizeFactor(GamepadLayout.unit(w,h),
+                    getResources().getDisplayMetrics().ydpi));
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            float W = getWidth(), H = getHeight(), f = factor();
-            int alpha = Math.round(layout.opacity * 255);
-            for (int i = 0; i < GamepadLayout.N; i++) {
-                if (layout.hidden[i] && (!editing || preview || GamepadLayout.CONTROLS[i].extra())) continue;
-                layout.box(i, W, H, f, b);
-                GamepadLayout.Control c = GamepadLayout.CONTROLS[i];
-                boolean faint = layout.hidden[i];
-                int a = faint ? alpha / 3 : c.kind == GamepadLayout.MENU ? Math.max(alpha, 150) : alpha;
+            float w=getWidth(), h=getHeight(), f=sizeFactor;
+            boolean edit=editing && !preview;
+            if (edit) canvas.drawColor(0x55061020);
+            int alpha=Math.round(layout.opacity*255);
+            for (int i=0;i<GamepadLayout.N;i++) {
+                GamepadLayout.Control c=GamepadLayout.CONTROLS[i];
+                if (layout.hidden[i] && (!edit || c.extra())) continue;
+                layout.box(i,w,h,f,b);
+                int a=layout.hidden[i] ? 12 : edit ? 180 : c.kind==GamepadLayout.MENU ? Math.max(alpha,144) : alpha;
+                Touch t=edit ? null : touchOf(i);
                 switch (c.kind) {
                     case GamepadLayout.STICK_L:
-                    case GamepadLayout.STICK_R:
-                        drawStick(canvas, i, a);
-                        break;
-                    case GamepadLayout.DPAD:
-                        drawDpad(canvas, i, a);
-                        break;
-                    default:
-                        drawButton(canvas, i, c, a);
+                    case GamepadLayout.STICK_R: drawStick(canvas,i,t,a); break;
+                    case GamepadLayout.DPAD: drawDpad(canvas,t,a); break;
+                    default: drawButton(canvas,i,t,a);
                 }
-                if (editing && !preview) {
-                    float rad = GamepadLayout.corner(i, b);
-                    r.set(b[0] - b[2], b[1] - b[3], b[0] + b[2], b[1] + b[3]);
-                    if (i == selected) {
-
-                        fill.setColor(Style.ACCENT);
-                        fill.setAlpha(56);
-                        canvas.drawRoundRect(r, rad, rad, fill);
-                        line.setColor(Style.ACCENT);
-                        line.setAlpha(255);
-                        line.setStrokeWidth(Math.max(2f, Style.dp(getContext(), 2)));
-                        canvas.drawRoundRect(r, rad, rad, line);
-                        line.setStrokeWidth(Math.max(1f, Style.dp(getContext(), 1.5f)));
-                    } else {
-                        dashed.setColor(0x66FFFFFF);
-                        canvas.drawRoundRect(r, rad, rad, dashed);
-                    }
-                }
+                if (edit && (layout.hidden[i] || selected==i)) drawSelection(canvas,i);
             }
         }
 
         private Touch touchOf(int i) {
-            for (int k = 0; k < touches.size(); k++) if (touches.valueAt(k).control == i) return touches.valueAt(k);
+            for (int k=0;k<touches.size();k++) if (touches.valueAt(k).control==i) return touches.valueAt(k);
             return null;
         }
 
-        private void drawButton(Canvas canvas, int i, GamepadLayout.Control c, int a) {
-            boolean down = (!editing || preview) && touchOf(i)!=null;
-            float rad = GamepadLayout.corner(i, b);
-            r.set(b[0] - b[2], b[1] - b[3], b[0] + b[2], b[1] + b[3]);
-            float stroke = line.getStrokeWidth();
-            r.inset(stroke / 2f, stroke / 2f);
-            fill.setColor(down ? Style.ACCENT : PAD_COLOR);
-            fill.setAlpha(down ? Math.min(255, a + 80) : Math.round(a * 0.2f));
-            canvas.drawRoundRect(r, rad, rad, fill);
-            line.setColor(down ? Style.ACCENT : PAD_COLOR);
-            line.setAlpha(down ? Math.min(255, a + 80) : Math.round(a * 0.56f));
-            canvas.drawRoundRect(r, rad, rad, line);
-            text.setColor(c.face() ? faceColor(c.button) : PAD_COLOR);
-            text.setAlpha(Math.min(255, Math.round(a * 1.7f)));
-            text.setTextSize(Math.min(b[3]*1.05f,GamepadLayout.unit(getWidth(),getHeight())*0.05f));
-            GamepadBinding binding=layout.bindings[i];
-            String label=binding==GamepadBinding.ORIGINAL ? c.label : binding.matches(aspect) ? binding.label : "!";
-            float w=text.measureText(label);
-            if (w>b[2]*1.7f) text.setTextSize(text.getTextSize()*b[2]*1.7f/w);
-            canvas.drawText(label, b[0], b[1] - (text.descent() + text.ascent()) / 2, text);
+        private void drawSelection(Canvas canvas,int i) {
+            float rad=GamepadLayout.corner(i,b);
+            r.set(b[0]-b[2],b[1]-b[3],b[0]+b[2],b[1]+b[3]);
+            if (selected!=i) {
+                dashed.setColor(0x8cffffff);
+                canvas.drawRoundRect(r,rad,rad,dashed);
+                return;
+            }
+            line.setStrokeWidth(4*dp);
+            line.setColor(INK);
+            canvas.drawRoundRect(r,rad,rad,line);
+            line.setStrokeWidth(2*dp);
+            line.setColor(SELECTED);
+            canvas.drawRoundRect(r,rad,rad,line);
+            fill.setColor(SELECTED);
+            canvas.drawCircle(r.left,b[1],3*dp,fill);
+            canvas.drawCircle(r.right,b[1],3*dp,fill);
         }
 
-        private int faceColor(int button) {
+        /** A dark keycap and outside keyline bound a light inner rim on any game background. */
+        private void cap(Canvas canvas,float cx,float cy,float hx,float hy,float corner,
+                         int color,int alpha,int rim,int rimAlpha) {
+            float stroke=Math.min(1.25f*dp,Math.min(hx,hy)*.16f);
+            r.set(cx-hx,cy-hy,cx+hx,cy+hy);
+            r.inset(stroke,stroke);
+            fill.setColor(color);
+            fill.setAlpha(alpha);
+            canvas.drawRoundRect(r,corner,corner,fill);
+            line.setColor(INK);
+            line.setAlpha(Math.min(245,rimAlpha+32));
+            line.setStrokeWidth(stroke*2.6f);
+            canvas.drawRoundRect(r,corner,corner,line);
+            line.setColor(rim);
+            line.setAlpha(rimAlpha);
+            line.setStrokeWidth(stroke);
+            canvas.drawRoundRect(r,corner,corner,line);
+        }
+
+        private void label(Canvas canvas,String value,float x,float y,float size,float width,int color,int alpha) {
+            text.setTextSize(size);
+            float measured=text.measureText(value);
+            if (measured>width) text.setTextSize(size*width/measured);
+            float baseline=y-(text.descent()+text.ascent())*.5f;
+            if (color!=INK) {
+                text.setStyle(Paint.Style.FILL_AND_STROKE);
+                text.setStrokeWidth(dp*1.65f);
+                text.setColor(INK);
+                text.setAlpha(alpha*3/4);
+                canvas.drawText(value,x,baseline,text);
+                text.setStyle(Paint.Style.FILL);
+            }
+            text.setColor(color);
+            text.setAlpha(alpha);
+            canvas.drawText(value,x,baseline,text);
+        }
+
+        private int accent(int button) {
             switch (button) {
-                case GamepadLayout.A: return Style.OK;
-                case GamepadLayout.B: return Style.DANGER;
-                case GamepadLayout.X: return Style.ACCENT_2;
-                case GamepadLayout.Y: return FACE_Y;
-                default: return PAD_COLOR;
+                case GamepadLayout.A: return 0xff8ef4ae;
+                case GamepadLayout.B: return 0xffff9697;
+                case GamepadLayout.X: return 0xff8fc6ff;
+                case GamepadLayout.Y: return 0xffffd477;
+                default: return ICE;
             }
         }
 
-        private void drawStick(Canvas canvas, int i, int a) {
-            Touch t = editing && !preview ? null : touchOf(i);
-            float cx = b[0], cy = b[1], radius = b[2];
-            if (t != null && layout.floatingSticks) {
-                cx = t.ox;
-                cy = t.oy;
-            }
-            float stroke = line.getStrokeWidth();
-            fill.setColor(PAD_COLOR);
-            fill.setAlpha(Math.round(a * 0.2f));
-            canvas.drawCircle(cx, cy, radius - stroke / 2f, fill);
-            line.setColor(PAD_COLOR);
-            line.setAlpha(Math.round(a * 0.56f));
-            canvas.drawCircle(cx, cy, radius - stroke / 2f, line);
-            float kx = cx, ky = cy;
-            if (t != null) {
-                float dx = t.x - cx, dy = t.y - cy, len = (float) Math.hypot(dx, dy);
-                float m = len > radius ? radius / len : 1f;
-                kx = cx + dx * m;
-                ky = cy + dy * m;
-            }
-            fill.setColor(t != null ? Style.ACCENT : PAD_COLOR);
-            fill.setAlpha(t != null ? Math.min(255, a + 80) : Math.round(a * 0.45f));
-            canvas.drawCircle(kx, ky, radius * 0.42f, fill);
+        private void drawButton(Canvas canvas,int i,Touch t,int a) {
+            GamepadLayout.Control c=GamepadLayout.CONTROLS[i];
             GamepadBinding binding=layout.bindings[i];
-            if (binding!=GamepadBinding.ORIGINAL) {
-                text.setTextSize(radius*0.25f);
-                text.setColor(PAD_COLOR);
-                canvas.drawText(binding.matches(aspect) ? binding.label : "!",kx,ky-(text.descent()+text.ascent())/2,text);
+            boolean down=t!=null, face=c.face() && binding==GamepadBinding.ORIGINAL;
+            int color=face ? accent(c.button) : ICE;
+            float hx=b[2], hy=b[3];
+            cap(canvas,b[0],b[1],hx,hy,GamepadLayout.corner(i,b),
+                    down?color:CAP,down?244:Math.min(235,59+a),down?WHITE:face?color:RIM,
+                    down?255:Math.min(222,42+a));
+            float size=Math.min(hy*1.13f,Math.max(13*dp,GamepadLayout.unit(getWidth(),getHeight())*.051f));
+            label(canvas,captions[i],b[0],b[1],size,hx*1.72f,down?INK:face?color:WHITE,
+                    down?255:Math.min(255,60+a*3/2));
+            if (down && c.kind==GamepadLayout.TRIGGER && binding==GamepadBinding.ORIGINAL) {
+                float pull=GamepadLayout.trigger(t.y-t.oy,hy)/255f;
+                line.setColor(INK);
+                line.setStrokeWidth(2*dp);
+                canvas.drawLine(b[0]-hx*.6f,b[1]+hy*.61f,b[0]+hx*(1.2f*pull-.6f),b[1]+hy*.61f,line);
             }
         }
 
-            private void drawDpad(Canvas canvas, int i, int a) {
-            float s = b[2], half = 0.733f * s / 2f;
-            Touch t=editing && !preview ? null : touchOf(i);
-            int h=t==null ? GamepadHid.HAT_NONE : GamepadLayout.hat(t.x-b[0],t.y-b[1],b[2]);
-            boolean up = h == 7 || h == 0 || h == 1, right = h >= 1 && h <= 3, down = h >= 3 && h <= 5, left = h >= 5 && h <= 7;
-            dpadPill(canvas, b[0], b[1] - s + half, half, half * 1.1f, "▲", up, a);
-            dpadPill(canvas, b[0], b[1] + s - half, half, half * 1.1f, "▼", down, a);
-            dpadPill(canvas, b[0] - s + half, b[1], half * 1.1f, half, "◀", left, a);
-            dpadPill(canvas, b[0] + s - half, b[1], half * 1.1f, half, "▶", right, a);
+        private void drawStick(Canvas canvas,int i,Touch t,int a) {
+            float cx=b[0],cy=b[1],radius=b[2],knob=radius*.48f;
+            boolean live=t!=null;
+            if (live && layout.floatingSticks) {
+                cx=GamepadLayout.clamp(t.ox,radius,getWidth()-radius);
+                cy=GamepadLayout.clamp(t.oy,radius,getHeight()-radius);
+            }
+            cap(canvas,cx,cy,radius,radius,radius,CAP,Math.min(208,35+a*3/4),
+                    live?ICE:RIM,live?238:Math.min(212,48+a));
+            line.setColor(live?ICE:RIM);
+            line.setAlpha(Math.min(218,30+a));
+            line.setStrokeWidth(dp*1.65f);
+            float start=radius*.77f,end=radius*.87f;
+            canvas.drawLine(cx,cy-start,cx,cy-end,line);
+            canvas.drawLine(cx,cy+start,cx,cy+end,line);
+            canvas.drawLine(cx-start,cy,cx-end,cy,line);
+            canvas.drawLine(cx+start,cy,cx+end,cy,line);
+            float x=cx,y=cy;
+            if (live) {
+                float dx=t.x-(layout.floatingSticks?t.ox:cx),dy=t.y-(layout.floatingSticks?t.oy:cy);
+                float travel=(radius-knob-1.5f*dp)/Math.max(radius,(float)Math.hypot(dx,dy));
+                x+=dx*travel;
+                y+=dy*travel;
+            }
+            cap(canvas,x,y,knob,knob,knob,live?ICE:0xff394b63,live?250:Math.min(245,74+a),
+                    live?WHITE:RIM,live?255:Math.min(230,52+a));
+            GamepadBinding binding=layout.bindings[i];
+            String value=binding==GamepadBinding.ORIGINAL ? (GamepadLayout.CONTROLS[i].kind==GamepadLayout.STICK_L?"L":"R")
+                    : captions[i];
+            label(canvas,value,x,y,knob*.84f,knob*1.78f,live?INK:WHITE,live?255:Math.min(255,58+a*3/2));
         }
 
-        private void dpadPill(Canvas canvas, float cx, float cy, float hx, float hy, String label, boolean lit, int a) {
-            r.set(cx - hx, cy - hy, cx + hx, cy + hy);
-            float rad = Math.min(hx, hy) * 0.85f;
-            float stroke = line.getStrokeWidth();
-            r.inset(stroke / 2f, stroke / 2f);
-            fill.setColor(lit ? Style.ACCENT : PAD_COLOR);
-            fill.setAlpha(lit ? Math.min(255, a + 80) : Math.round(a * 0.2f));
-            canvas.drawRoundRect(r, rad, rad, fill);
-            line.setColor(lit ? Style.ACCENT : PAD_COLOR);
-            line.setAlpha(lit ? Math.min(255, a + 80) : Math.round(a * 0.56f));
-            canvas.drawRoundRect(r, rad, rad, line);
-            text.setColor(PAD_COLOR);
-            text.setAlpha(Math.min(255, Math.round(a * 1.7f)));
-            text.setTextSize(Math.min(hx, hy) * 0.85f);
-            canvas.drawText(label, cx, cy - (text.descent() + text.ascent()) / 2, text);
+        private void drawDpad(Canvas canvas,Touch t,int a) {
+            float s=b[2], half=.34f*s, shift=s-half;
+            int h=t==null ? GamepadHid.HAT_NONE : GamepadLayout.hat(t.x-b[0],t.y-b[1],s);
+            cap(canvas,b[0],b[1],s,s,s,CAP,Math.min(200,24+a*2/3),RIM,Math.min(165,24+a/2));
+            dpadPill(canvas,b[0],b[1]-shift,half,"▲",h==7 || h==0 || h==1,a);
+            dpadPill(canvas,b[0],b[1]+shift,half,"▼",h>=3 && h<=5,a);
+            dpadPill(canvas,b[0]-shift,b[1],half,"◀",h>=5 && h<=7,a);
+            dpadPill(canvas,b[0]+shift,b[1],half,"▶",h>=1 && h<=3,a);
+        }
+
+        private void dpadPill(Canvas canvas,float x,float y,float half,String arrow,boolean lit,int a) {
+            cap(canvas,x,y,half,half,half*.6f,lit?ICE:CAP,lit?250:Math.min(238,56+a),RIM,Math.min(215,39+a));
+            label(canvas,arrow,x,y,half*1.12f,half*1.12f,lit?INK:WHITE,lit?255:Math.min(255,60+a*3/2));
         }
     }
 }

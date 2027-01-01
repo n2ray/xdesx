@@ -45,4 +45,8 @@
     <string name="xd_pad_look">移動滑鼠</string>
     <string name="xd_pad_chord_hint">上方可選組合鍵 · M1 左鍵，M2 中鍵，M3 右鍵</string>
     <string name="xd_pad_controls_menu">控制器選單</string>
+    <string name="xd_pad_flip_toolbar">切換工具列上下位置</string>
+    <string name="xd_pad_left_stick">左搖桿</string>
+    <string name="xd_pad_right_stick">右搖桿</string>
+    <string name="xd_pad_dpad">方向鍵</string>
 </resources>

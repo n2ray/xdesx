@@ -19,4 +19,8 @@
     <string name="xu_record_view">View last capture</string>
     <string name="xu_record_share">Share last capture</string>
     <string name="xu_record_open_failed">Unable to open the saved file.</string>
+    <string name="xu_capture_tools">Capture toolbar</string>
+    <string name="xu_capture_hide">Hide capture toolbar</string>
+    <string name="xu_capture_drag">Drag the capture toolbar. Double-tap to reset.</string>
+    <string name="xu_record_short">Record</string>
 </resources>
