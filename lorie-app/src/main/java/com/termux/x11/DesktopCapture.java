@@ -16,7 +16,7 @@ import android.widget.Toast;
 import com.termux.x11.app.R;
 import java.io.IOException;
 
-/** Main-thread controls for one explicitly selected desktop output. No audio or display-0 fallback. */
+/** Main-thread controls for one explicitly selected desktop output. Never fall back to display 0. */
 final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
     private final Context context;
     private final WirelessDisplay wireless;
@@ -75,15 +75,20 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
     long startedAt() { return recording() ? movie.started : 0; }
     Uri lastSaved() { return saved; }
 
-    void start() { begin(false); }
-    void screenshot() { begin(true); }
+    boolean wirelessOutput() { return display > 0 && display == WirelessDisplay.displayId(); }
+    boolean canRecordSound() { return wireless.captureSoundReady(display); }
+    boolean withSound() { return movie != null && movie.queue.hasSound(); }
 
-    private void begin(boolean photo) {
+    void start(boolean sound) { begin(false, sound); }
+    void screenshot() { begin(true, false); }
+
+    private void begin(boolean photo, boolean sound) {
         if ((photo ? still : movie) != null || closed) return;
         if (!available()) { message(R.string.capture_unavailable); return; }
-        Request job = new Request(photo, display == WirelessDisplay.displayId() ? null :
+        if (sound && !canRecordSound()) { message(R.string.capture_no_sound); return; }
+        Request job = new Request(photo, wirelessOutput() ? null :
                 new SurfaceCapture(view.getHolder(), ui));
-        if (job.local == null && !wireless.capture(display, job.queue, photo)) {
+        if (job.local == null && !wireless.capture(display, job.queue, photo, sound)) {
             message(R.string.capture_unavailable);
             return;
         }
@@ -117,7 +122,7 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
         final SurfaceCapture local;
         final boolean photo;
         volatile boolean cancelled;
-        boolean lowSpace;
+        boolean limited;
 
         Request(boolean photo, SurfaceCapture local) {
             this.photo = photo;
@@ -145,8 +150,8 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
                     finally { image.recycle(); }
                 } else {
                     try (CaptureFiles.Movie output = file.movie()) {
-                        if (local != null) lowSpace = local.record(output, queue::closed);
-                        else writeCast(output);
+                        if (local != null) limited = local.record(output, queue::closed);
+                        else limited = new CastRecording(queue, output).write();
                     }
                 }
                 if (!photo || !cancelled) result = file.publish();
@@ -159,16 +164,6 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
             }
         }
 
-        private void writeCast(CaptureFiles.Movie output) throws InterruptedException {
-            CaptureQueue.Frame frame = queue.take(5000);
-            if (frame == null) return;
-            output.begin(queue.format());
-            do {
-                output.write(frame);
-                if (output.lowSpace()) { lowSpace = true; break; }
-            } while ((frame = queue.take(5000)) != null);
-        }
-
         private void complete(Uri result) {
             if (photo) still = null;
             else movie = null;
@@ -176,7 +171,7 @@ final class DesktopCapture implements SurfaceHolder.Callback, AutoCloseable {
             if (result != null) saved = result;
             if (result == null) {
                 if (!photo || !cancelled) message(R.string.capture_failed);
-            } else if (lowSpace || queue.overflow()) message(R.string.capture_limited);
+            } else if (limited || queue.overflow()) message(R.string.capture_limited);
             else message(photo ? R.string.capture_saved_photo : R.string.capture_saved_movie);
             changed.run();
         }

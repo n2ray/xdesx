@@ -259,7 +259,7 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     int base_dpi=g_str_has_prefix(identity,"linux-")?96:160;
     int desktop_dpi=(base_dpi*l->panel->scale+50)/100;
     gtk_widget_hide(l->popup);
-    GtkWidget *dialog=gtk_dialog_new_with_buttons(T("大小调整"),NULL,0,
+    GtkWidget *dialog=gtk_dialog_new_with_buttons(T("调整界面大小"),NULL,0,
         T("取消"),GTK_RESPONSE_CANCEL,T("保存"),GTK_RESPONSE_OK,NULL);
     gtk_widget_set_name(dialog,"xdesx-settings");
     GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(dialog));
@@ -347,9 +347,9 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     if(event->button!=3)return FALSE;
     GtkWidget *menu=gtk_popover_new(tile);
     const char *key=g_object_get_data(G_OBJECT(tile),"favorite-key");
-    GtkWidget *b=gtk_button_new_with_label(g_key_file_has_key(l->favorites,"apps",key,NULL)?T("移除收藏"):T("添加到收藏"));
+    GtkWidget *b=gtk_button_new_with_label(g_key_file_has_key(l->favorites,"apps",key,NULL)?T("取消收藏"):T("添加到收藏"));
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
-    GtkWidget *full=gtk_button_new_with_label(T("直接在外屏全屏打开"));
+    GtkWidget *full=gtk_button_new_with_label(T("全屏模式打开"));
     GtkWidget *open=gtk_button_new_with_label(T("打开"));
     g_signal_connect_swapped(open,"clicked",G_CALLBACK(gtk_button_clicked),tile);
     gtk_box_pack_start(GTK_BOX(box),open,FALSE,FALSE,0);
@@ -372,7 +372,7 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
         gtk_box_pack_start(GTK_BOX(box),linux_settings,FALSE,FALSE,0);
     }
     if(g_object_get_data(G_OBJECT(tile),"density-key")){
-        GtkWidget *density=gtk_button_new_with_label(T("大小调整"));
+        GtkWidget *density=gtk_button_new_with_label(T("调整界面大小"));
         gtk_box_pack_start(GTK_BOX(box),density,FALSE,FALSE,0);
         g_signal_connect(density,"clicked",G_CALLBACK(edit_app_density),tile);
     }
@@ -617,7 +617,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_box_pack_end(GTK_BOX(row),pair,FALSE,FALSE,0);
     g_object_set_data(G_OBJECT(l->popup),"view-switch",toggle);
     g_object_set_data(G_OBJECT(l->popup),"grid-switch",grid_mode);
-    const char *categories[]={T("全部"),T("收藏"),"Android","Linux",T("其它设备")};
+    const char *categories[]={T("全部"),T("收藏"),"Android","Linux",T("其他设备")};
     const int filters[]={0,4,1,2,3};
     GtkRadioButton *group=NULL;
     for(int i=0;i<5;i++){

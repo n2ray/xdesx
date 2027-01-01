@@ -19,6 +19,7 @@ import com.termux.x11.app.R;
 @android.annotation.SuppressLint("ViewConstructor") // Built inside the phone controller with its active capture session.
 final class CaptureToolbar extends LinearLayout {
     private final FloatingGrip grip;
+    private final Runnable options;
     private final PhoneControlBar rail;
     private final DesktopCapture capture;
     private final ImageButton shot, more, close;
@@ -29,6 +30,7 @@ final class CaptureToolbar extends LinearLayout {
     CaptureToolbar(PhoneFunctionKeys keys, PhoneControlBar rail, DesktopCapture capture, Runnable options, Runnable hide) {
         super(keys.getContext());
         FrameLayout root=(FrameLayout)keys.getParent();
+        this.options=options;
         this.rail=rail;
         this.capture=capture;
         gap=dp(ClassicTheme.FLOAT_MARGIN_DP);
@@ -110,16 +112,22 @@ final class CaptureToolbar extends LinearLayout {
         record.setAlpha(saving?.55f:1f);
         Drawable icon=getContext().getDrawable(live?R.drawable.xu_record_stop:R.drawable.xu_record).mutate();
         icon.setBounds(0,0,dp(19),dp(19));
-        record.setCompoundDrawablesRelative(icon,null,null,null);
+        Drawable sound=null;
+        if (live && capture.withSound()) {
+            sound=getContext().getDrawable(R.drawable.xd_ic_sound).mutate();
+            sound.setBounds(0,0,dp(16),dp(16));
+        }
+        record.setCompoundDrawablesRelative(icon,null,sound,null);
         label(record,labels.getString(live?R.string.xu_record_stop:
-                saving?R.string.xu_record_saving:R.string.xu_record_start));
+                saving?R.string.xu_record_saving:capture.wirelessOutput()?R.string.xu_record_short:R.string.xu_record_start));
         if (live) {
             record.setBase(capture.startedAt());
             record.start();
         } else record.setText(saving?"…":labels.getString(R.string.xu_record_short));
         record.setOnClickListener(v -> {
             if (live) capture.stop();
-            else capture.start();
+            else if (capture.wirelessOutput()) options.run();
+            else capture.start(false);
         });
     }
 

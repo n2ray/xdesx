@@ -4,4 +4,9 @@
     <string name="capture_limited">錄影已提前結束，已錄片段儲存在 Movies/xdesx</string>
     <string name="capture_saved_photo">截圖已儲存至 Pictures/xdesx</string>
     <string name="capture_saved_movie">錄影已儲存至 Movies/xdesx</string>
+    <string name="capture_sound">投放聲音</string>
+    <string name="capture_mute">靜音</string>
+    <string name="capture_with_sound">錄製投放畫面和聲音</string>
+    <string name="capture_mix_scope">將錄下傳送至接收端的所有聲音，可能包含其他應用程式和通知。不錄麥克風。</string>
+    <string name="capture_no_sound">目前沒有投放聲音。將聲音輸出切換至接收端後即可錄音。</string>
 </resources>

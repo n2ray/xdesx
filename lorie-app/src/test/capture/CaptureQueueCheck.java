@@ -26,6 +26,39 @@ public final class CaptureQueueCheck {
         assert !second.key && second.timeUs == 33_333 && second.data.get() == 99;
         assert q.take(0).timeUs == 33_334 && q.take(0) == null;
 
+        Object route = new Object();
+        byte[] pcm = new byte[960];
+        CaptureQueue<String> mix = new CaptureQueue<>();
+        mix.withSound(route);
+        mix.pcm(route, pcm, pcm.length, 0); // Nothing before the video key.
+        mix.offer(encoder, 8000, true, "avc");
+        long now = System.nanoTime() / 1000;
+        mix.pcm(new Object(), pcm, pcm.length, now);
+        pcm[0] = 17;
+        mix.pcm(route, pcm, pcm.length, now);
+        pcm[0] = 23;
+        mix.pcm(route, pcm, pcm.length, now + 6000);
+        mix.soundEnded(new Object());
+        assert !mix.closed();
+        mix.soundEnded(route);
+        assert mix.closed() && mix.soundLost() && !mix.overflow();
+        assert mix.take(0).key;
+        CaptureQueue.Frame a = mix.take(0), b = mix.take(0);
+        assert a.audio && b.audio && a.data.get() == 17 && b.data.get() == 23;
+        assert b.timeUs - a.timeUs == 5000 && mix.take(0) == null;
+
+        CaptureQueue<String> silent = new CaptureQueue<>();
+        silent.offer(encoder, 0, true, "avc");
+        silent.pcm(route, pcm, pcm.length, now);
+        silent.soundEnded(route);
+        assert !silent.hasSound() && !silent.closed() && silent.take(0).key && silent.take(0) == null;
+
+        CaptureQueue<String> backlog = new CaptureQueue<>();
+        backlog.withSound(route);
+        backlog.offer(encoder, 0, true, "avc");
+        for (int i=0;i<401;i++) backlog.pcm(route, pcm, pcm.length, now + i*5000L);
+        assert backlog.closed() && backlog.overflow();
+
         CaptureQueue<String> slowDisk = new CaptureQueue<>();
         int count = 0;
         while (slowDisk.offer(encoder, count, count == 0, "avc")) {
@@ -70,6 +103,6 @@ public final class CaptureQueueCheck {
         late.request();
         late.rendered(9);
         assert !late.ready();
-        System.out.println("Desktop capture queue and XRender lease OK");
+        System.out.println("Capture queue, audio routing, sample timing and XRender lease OK");
     }
 }

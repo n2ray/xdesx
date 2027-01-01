@@ -130,7 +130,7 @@ static void fullscreen_card(GtkButton *button,GtkWidget *child) {
 }
 static gboolean mac_card_menu(GtkWidget *child,GdkEventButton *e,Panel *p) {
     if(e->button!=3)return FALSE;
-    GtkWidget *menu=gtk_popover_new(child), *button=gtk_button_new_with_label(T("直接在外屏全屏打开"));
+    GtkWidget *menu=gtk_popover_new(child), *button=gtk_button_new_with_label(T("全屏模式打开"));
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
     gtk_container_add(GTK_CONTAINER(box),button);
     startup_menu(box,p,g_object_get_data(G_OBJECT(child),"session"));
@@ -259,7 +259,7 @@ static void refresh_mac_settings(Panel *p) {
             GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);
             gtk_widget_set_valign(actions,GTK_ALIGN_CENTER);
             GtkWidget *connect=gtk_button_new_with_label(T("连接")),*edit=mac_action(p,T("设备设置"),1);
-            GtkWidget *full=mac_action(p,T("直接在外屏全屏打开"),0),*remove=mac_action(p,T("移除设备"),2);
+            GtkWidget *full=mac_action(p,T("全屏模式打开"),0),*remove=mac_action(p,T("移除设备"),2);
             gtk_style_context_add_class(gtk_widget_get_style_context(connect),"device-action");
             g_signal_connect(connect,"clicked",G_CALLBACK(connect_mac_clicked),p);
             g_object_set_data_full(G_OBJECT(edit),"device",g_strdup(rows[i]),g_free);

@@ -388,8 +388,10 @@ final class XdesxPhoneControls {
         timer.setTextColor(danger());
         timer.setGravity(Gravity.CENTER);
         timer.setCompoundDrawables(null,icon(R.drawable.xu_record_stop,danger(),14),null,null);
-        timer.setContentDescription(text(R.string.xu_record_stop));
-        timer.setTooltipText(text(R.string.xu_record_stop));
+        String stop = text(R.string.xu_record_stop) + " · " +
+                text(capture.withSound()?R.string.capture_sound:R.string.capture_mute);
+        timer.setContentDescription(stop);
+        timer.setTooltipText(stop);
         timer.setTag(7);
         timer.setTag(R.drawable.xu_pad_more,R.drawable.xu_record_stop);
         timer.setOnClickListener(v -> capture.stop());
@@ -417,15 +419,21 @@ final class XdesxPhoneControls {
         String source = actions.displaySummary();
         if (!source.isEmpty()) note(body,source);
         if (capture.available()) {
-            note(body,text(R.string.xu_record_scope));
+            if (!capture.recording() && !capture.busy()) {
+                if (capture.canRecordSound()) {
+                    note(body,text(R.string.capture_mix_scope));
+                    row(body,text(R.string.capture_with_sound),R.drawable.xd_ic_sound,null,RowKind.ACTION,
+                            () -> run(() -> capture.start(true)));
+                } else if (capture.wirelessOutput()) note(body,text(R.string.capture_no_sound));
+                row(body,text(R.string.xu_record_start),R.drawable.xu_record,null,RowKind.ACTION,
+                        () -> run(() -> capture.start(false)));
+            }
+            row(body,text(R.string.xu_screenshot),R.drawable.xu_camera,null,RowKind.ACTION,
+                    () -> run(capture::screenshot));
             row(body,text(toolsVisible()?R.string.xu_capture_hide:R.string.xu_capture_tools),
                     R.drawable.xu_record,null,RowKind.ACTION,
                     () -> run(toolsVisible()?this::hideCaptureTools:this::quickCapture));
-            row(body,text(R.string.xu_screenshot),R.drawable.xu_camera,null,RowKind.ACTION,
-                    () -> run(capture::screenshot));
-            if (!capture.recording() && !capture.busy())
-                row(body,text(R.string.xu_record_start),R.drawable.xu_record,null,RowKind.ACTION,
-                        () -> run(capture::start));
+            note(body,text(R.string.xu_record_scope));
         } else if (actions.canSwitchRenderer()) {
             note(body,text(R.string.xu_capture_layers));
             row(body,text(R.string.xu_capture_switch),R.drawable.xd_ic_display,null,RowKind.ACTION,() -> {
@@ -444,7 +452,8 @@ final class XdesxPhoneControls {
             });
         } else note(body,text(R.string.capture_unavailable));
         if (capture.recording())
-            row(body,text(R.string.xu_record_stop),R.drawable.xu_record_stop,null,RowKind.DESTRUCTIVE,
+            row(body,text(R.string.xu_record_stop),R.drawable.xu_record_stop,
+                    text(capture.withSound()?R.string.capture_sound:R.string.capture_mute),RowKind.DESTRUCTIVE,
                     () -> run(capture::stop));
         else if (capture.busy()) note(body,text(R.string.xu_record_saving));
         android.net.Uri saved = capture.lastSaved();

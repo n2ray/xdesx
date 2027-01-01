@@ -99,7 +99,7 @@ final class CaptureFiles implements AutoCloseable {
         private final MediaMuxer muxer;
         private final ParcelFileDescriptor file;
         private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        private int track = -1, samples;
+        private int track = -1, audioTrack = -1, samples;
         private long bytes, checkAt;
 
         Movie(MediaMuxer muxer, ParcelFileDescriptor file) {
@@ -107,9 +107,17 @@ final class CaptureFiles implements AutoCloseable {
             this.file = file;
         }
 
-        void begin(MediaFormat format) {
+        void begin(MediaFormat format) { begin(format, null); }
+
+        void begin(MediaFormat format, MediaFormat audio) {
             track = muxer.addTrack(format);
+            if (audio != null) audioTrack = muxer.addTrack(audio);
             muxer.start();
+        }
+
+        void audio(ByteBuffer data, MediaCodec.BufferInfo sample) {
+            muxer.writeSampleData(audioTrack, data, sample);
+            bytes += sample.size;
         }
 
         void write(CaptureQueue.Frame frame) {
@@ -138,7 +146,7 @@ final class CaptureFiles implements AutoCloseable {
 
         @Override public void close() throws IOException {
             try {
-                if (bytes == 0) throw new IOException("No video frames");
+                if (samples == 0) throw new IOException("No video frames");
                 if (samples == 1) {
                     info.set(0, 0, 33_333, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                     muxer.writeSampleData(track, ByteBuffer.allocate(1), info);

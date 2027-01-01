@@ -145,7 +145,7 @@ static void startup_toggle(GtkButton *button,Panel *p) {
 
 static void startup_menu(GtkWidget *box,Panel *p,const char *key) {
     g_autoptr(GKeyFile) items=startup_load();
-    GtkWidget *button=gtk_button_new_with_label(g_key_file_has_group(items,key)?T("从自动启动移除"):T("添加到自动启动"));
+    GtkWidget *button=gtk_button_new_with_label(g_key_file_has_group(items,key)?T("从自动启动项移除"):T("添加到自动启动项"));
     g_object_set_data_full(G_OBJECT(button),"startup-key",g_strdup(key),g_free);
     g_signal_connect(button,"clicked",G_CALLBACK(startup_toggle),p);
     gtk_container_add(GTK_CONTAINER(box),button);

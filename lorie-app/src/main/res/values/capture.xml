@@ -4,4 +4,9 @@
     <string name="capture_limited">Recording stopped early. Saved the available clip to Movies/xdesx.</string>
     <string name="capture_saved_photo">Saved to Pictures/xdesx</string>
     <string name="capture_saved_movie">Saved to Movies/xdesx</string>
+    <string name="capture_sound">Cast audio</string>
+    <string name="capture_mute">Silent</string>
+    <string name="capture_with_sound">Record with cast audio</string>
+    <string name="capture_mix_scope">Includes all sound sent to the receiver, including other apps and notifications. No microphone.</string>
+    <string name="capture_no_sound">Cast audio unavailable. Route sound to the receiver to record it.</string>
 </resources>

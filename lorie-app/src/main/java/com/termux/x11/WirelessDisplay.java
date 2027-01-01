@@ -381,8 +381,17 @@ final class WirelessDisplay {
                 !web && !webLost && macPass == null && !restartEncoder && resizeTo == null;
     }
 
-    synchronized boolean capture(int id, CaptureQueue<MediaFormat> queue, boolean still) {
+    boolean captureSoundReady(int id) {
+        return captureReady(id) && soundCaptured && soundPipe != null && soundPipe == formattedSound;
+    }
+
+    synchronized boolean capture(int id, CaptureQueue<MediaFormat> queue, boolean still, boolean sound) {
         if (!captureReady(id) || (still ? captureStill : captureMovie) != null) return false;
+        if (sound) {
+            ParcelFileDescriptor route = soundPipe;
+            if (still || route == null || route != formattedSound || !soundCaptured) return false;
+            queue.withSound(route);
+        }
         if (still) captureStill = queue;
         else captureMovie = queue;
         keyFrameWanted = true;
@@ -393,6 +402,10 @@ final class WirelessDisplay {
         if (captureStill == queue) captureStill = null;
         if (captureMovie == queue) captureMovie = null;
         queue.close();
+    }
+
+    private synchronized void endCaptureSound(ParcelFileDescriptor route) {
+        if (captureMovie != null) captureMovie.soundEnded(route);
     }
 
     private synchronized void endCapture() {
@@ -2817,12 +2830,20 @@ final class WirelessDisplay {
                     } else {
                         n = in.read(buf);
                         if (n < 0) break;
+                        // Pipe reads can split a 16-bit stereo sample.
+                        int tail = (4 - n % 4) % 4;
+                        if (tail != 0) {
+                            in.readFully(buf, n, tail);
+                            n += tail;
+                        }
                     }
                     if (soundPipe != pfd) break;
                     if (forwardingSound()) continue; // Drain capture for an immediate route change.
                     DesktopSound desktop = desktopRoute(pfd, compress);
                     long nowUs = System.nanoTime() / 1000;
                     boolean mapped = desktop != null && desktop.pcm.mix(buf, nowUs, SoundCover.covered());
+                    CaptureQueue<MediaFormat> movie = captureMovie;
+                    if (movie != null) movie.pcm(pfd, buf, n, nowUs);
                     byte[] head = ByteBuffer.allocate(8).putLong(nowUs).array();
                     if (compress) {
                         try {
@@ -2854,8 +2875,10 @@ final class WirelessDisplay {
                 Log.i(TAG, "sound: " + e.getMessage());
             } finally {
                 synchronized (writeLock) {
+                    if (formattedSound == pfd) formattedSound = null;
                     if (desktopSound != null && desktopSound.route == pfd) closeDesktopSound();
                 }
+                endCaptureSound(pfd);
                 if (opus != null) opus.close();
             }
         }, "xdesk-wireless-sound").start();
@@ -2869,6 +2892,7 @@ final class WirelessDisplay {
         ParcelFileDescriptor pfd = soundPipe;
         soundPipe = null;
         formattedSound = null;
+        endCaptureSound(pfd);
         synchronized (writeLock) { closeDesktopSound(); }
         MacPass pass = macPass;
         if (pass != null) pass.closeLane();
