@@ -16,6 +16,20 @@ final class GamepadLayout {
 
     /** Button numbers (GAMEPAD.md §4): bit n-1 of the state. */
     static final int A = 1, B = 2, X = 4, Y = 5, LB = 7, RB = 8, L2 = 9, R2 = 10, BACK = 11, START = 12, HOME = 13, L3 = 14, R3 = 15;
+    static final int XBOX=0, SWITCH=1, PS=2;
+    static final int[] PAD_BUTTONS={A,B,X,Y,LB,RB,L2,R2,BACK,START,HOME,L3,R3};
+    static final int PAD_MASK;
+    static {
+        int mask=0;
+        for (int button:PAD_BUTTONS) mask |= 1 << (button-1);
+        PAD_MASK=mask;
+    }
+    // Indexed by physical Xbox position. HID usages 3 and 6 are unused.
+    private static final String[][] CAPS={
+        {"","A","B","","X","Y","","LB","RB","LT","RT","⧉","≡","⌂","L3","R3"},
+        {"","B","A","","Y","X","","L","R","ZL","ZR","−","＋","⌂","L3","R3"},
+        {"","×","○","","□","△","","L1","R1","L2","R2","Share","Options","PS","L3","R3"}
+    };
 
     static final class Control {
         final String id, label;
@@ -72,6 +86,18 @@ final class GamepadLayout {
         new Control("menu", MENU, 0.5f, 0f, 0.06f, 0.16f, 0.09f, 0, "⋯"),
     };
     static final int N = CONTROLS.length;
+    // Alternate anchored centres keep all six buttons together on narrow and wide displays.
+    private static final float[] FIGHT_X=new float[N], FIGHT_Y=new float[N];
+    static {
+        String[] rows={"x","y","extra1","a","b","extra2"};
+        for (int i=0;i<rows.length;i++) {
+            int key=index(rows[i]);
+            FIGHT_X[key]=.63f-.23f*(i%3);
+            FIGHT_Y[key]=i<3 ? -.115f : .115f;
+        }
+        FIGHT_X[index("r3")]=.72f;
+        FIGHT_Y[index("r3")]=-.33f;
+    }
 
     static int index(String id) {
         for (int i = 0; i < N; i++) if (CONTROLS[i].id.equals(id)) return i;
@@ -90,9 +116,12 @@ final class GamepadLayout {
     static final float DPAD_CENTRE = 0.25f;
 
     static final String STANDARD = "standard", SIMPLE = "simple", KEYBOARD = "keyboard";
-    private static final int VERSION = 2;
+    static final String NINTENDO="switch", FIGHT="fight";
+    private static final int VERSION = 3;
 
-    String id, name;
+    String id, name, template;
+    int style, curve;
+    boolean swapAB, swapXY, dualKeys, fighting, showTrail;
     final boolean[] moved = new boolean[N], hidden = new boolean[N];
     final float[] fx = new float[N], fy = new float[N], scale = new float[N];
     final GamepadBinding[] bindings = new GamepadBinding[N];
@@ -103,6 +132,7 @@ final class GamepadLayout {
     GamepadLayout(String id, String name) {
         this.id = id;
         this.name = name;
+        template=builtIn(id) ? id : STANDARD;
         reset();
     }
 
@@ -114,10 +144,26 @@ final class GamepadLayout {
             bindings[i] = hidden[i] ? GamepadBinding.chord(CONTROLS[i].label) : GamepadBinding.ORIGINAL;
             scale[i] = 1f;
         }
-        if (SIMPLE.equals(id)) {
+        style=NINTENDO.equals(template) ? SWITCH : XBOX;
+        curve=0;
+        swapAB=swapXY=false;
+        dualKeys=!KEYBOARD.equals(template);
+        fighting=FIGHT.equals(template);
+        showTrail=false;
+        if (fighting) {
+            for (String gone:new String[]{"stick_r","rt","rb"}) hidden[index(gone)]=true;
+            int rb=index("extra1"), rt=index("extra2");
+            hidden[rb]=hidden[rt]=false;
+            bindings[rb]=GamepadBinding.pad(1 << (RB-1));
+            bindings[rt]=GamepadBinding.pad(1 << (R2-1));
+            scale[rb]=scale[rt]=.19f/.13f;
+            scale[index("dpad")]=.44f/.32f;
+            scale[index("stick_l")]=.32f/.44f;
+        }
+        if (SIMPLE.equals(template)) {
             for (String gone : new String[]{"stick_r", "lt", "rt", "back", "home", "l3", "r3"}) hidden[index(gone)] = true;
         }
-        if (KEYBOARD.equals(id)) {
+        if (KEYBOARD.equals(template)) {
             bindings[index("stick_l")] = GamepadBinding.WASD;
             bindings[index("stick_r")] = GamepadBinding.MOUSE;
             bindings[index("dpad")] = GamepadBinding.ARROWS;
@@ -133,7 +179,23 @@ final class GamepadLayout {
     }
 
     static boolean builtIn(String id) {
-        return STANDARD.equals(id) || SIMPLE.equals(id) || KEYBOARD.equals(id);
+        return STANDARD.equals(id) || SIMPLE.equals(id) || KEYBOARD.equals(id) || NINTENDO.equals(id) || FIGHT.equals(id);
+    }
+
+    static String recommended(String key, boolean custom) {
+        if (custom) return KEYBOARD;
+        if (key==null) return STANDARD;
+        int at=key.indexOf('@');
+        String app=at<0 ? key : key.substring(0,at);
+        return app.equals("pad/dev.eden.eden_emulator") || app.equals("pad/org.nx2a.sifu.test")
+                || app.equals("pad/org.nx2a.sifu") ? NINTENDO : STANDARD;
+    }
+
+    void resetControl(int i, GamepadLayout defaults) {
+        moved[i]=false;
+        scale[i]=defaults.scale[i];
+        hidden[i]=false;
+        bindings[i]=defaults.bindings[i];
     }
 
     private boolean usesBinding(int kind) {
@@ -164,6 +226,14 @@ final class GamepadLayout {
         sensitivity=from.sensitivity;
         opacity = from.opacity;
         floatingSticks = from.floatingSticks;
+        template=from.template;
+        style=from.style;
+        curve=from.curve;
+        swapAB=from.swapAB;
+        swapXY=from.swapXY;
+        dualKeys=from.dualKeys;
+        fighting=from.fighting;
+        showTrail=from.showTrail;
     }
 
     // ---- where things are, in pixels of a W x H screen ----
@@ -184,9 +254,15 @@ final class GamepadLayout {
         if (moved[i]) {
             b[0] = fx[i] * W;
             b[1] = fy[i] * H;
+        } else if (FIGHT.equals(template) && FIGHT_X[i]!=0) {
+            b[0]=W-FIGHT_X[i]*unit;
+            b[1]=.635f*H+FIGHT_Y[i]*unit;
         } else {
-            b[0] = c.anchor * W + c.x * unit;
-            b[1] = c.y * H;
+            Control position=c;
+            if (FIGHT.equals(template) && (c.kind==STICK_L || c.kind==DPAD))
+                position=CONTROLS[index(c.kind==STICK_L ? "dpad" : "stick_l")];
+            b[0] = position.anchor * W + position.x * unit;
+            b[1] = position.y * H;
         }
         // Preserve saved coordinates, but leave room for the outline and gesture edges.
         float inset=unit*.025f;
@@ -266,6 +342,66 @@ final class GamepadLayout {
 
     // ---- input ----
 
+    void swapLeft(float width, float height, float factor) {
+        if (width<=0 || height<=0) return;
+        int left=index("stick_l"), dpad=index("dpad");
+        float[] a=new float[4], b=new float[4];
+        box(left,width,height,factor,a);
+        box(dpad,width,height,factor,b);
+        moved[left]=moved[dpad]=true;
+        fx[left]=b[0]/width;
+        fy[left]=b[1]/height;
+        fx[dpad]=a[0]/width;
+        fy[dpad]=a[1]/height;
+        float ratio=CONTROLS[left].w/CONTROLS[dpad].w;
+        float old=scale[left];
+        scale[left]=clamp(scale[dpad]/ratio,SCALE_MIN,SCALE_MAX);
+        scale[dpad]=clamp(old*ratio,SCALE_MIN,SCALE_MAX);
+    }
+
+    private static int opposite(int button, boolean ab, boolean xy) {
+        if (ab && (button==A || button==B)) return A+B-button;
+        if (xy && (button==X || button==Y)) return X+Y-button;
+        return button;
+    }
+
+    /** Stock buttons follow the two swap flags. Explicit bindings are already report bits. */
+    int buttonMask(int i) {
+        GamepadBinding binding=bindings[i];
+        if (binding!=GamepadBinding.ORIGINAL) return binding.mask;
+        int button=opposite(CONTROLS[i].button,swapAB,swapXY);
+        return button==0 ? 0 : 1 << (button-1);
+    }
+
+    int faceButton(int i) {
+        int mask=buttonMask(i);
+        if (Integer.bitCount(mask)!=1) return 0;
+        int button=opposite(Integer.numberOfTrailingZeros(mask)+1,swapAB,swapXY);
+        return button==A || button==B || button==X || button==Y
+                ? opposite(button,style==SWITCH,style==SWITCH) : 0;
+    }
+
+    static String buttonNames(int mask) { return names(mask,XBOX,false,false); }
+    String capNames(int mask) { return names(mask,style,swapAB,swapXY); }
+
+    private static String names(int mask, int style, boolean ab, boolean xy) {
+        StringBuilder text=new StringBuilder();
+        for (int button:PAD_BUTTONS) {
+            if ((mask & (1 << (button-1)))==0) continue;
+            if (text.length()!=0) text.append('+');
+            text.append(CAPS[style][opposite(button,ab,xy)]);
+        }
+        return text.toString();
+    }
+
+    String caption(int i) {
+        if (bindings[i]==GamepadBinding.ORIGINAL) {
+            int button=CONTROLS[i].button;
+            return button==0 ? CONTROLS[i].label : CAPS[style][button];
+        }
+        return bindings[i].kind==GamepadBinding.HID ? capNames(bindings[i].mask) : bindings[i].label;
+    }
+
     /** The hat (GAMEPAD.md §4: 0 up, clockwise, 8 none) for an offset from the d-pad's centre; half: its half size. */
     static int hat(float dx, float dy, float half) {
         if (Math.hypot(dx, dy) < half * DPAD_CENTRE) return GamepadHid.HAT_NONE;
@@ -286,7 +422,10 @@ final class GamepadLayout {
             out[0] = out[1] = 0;
             return;
         }
-        float m = Math.min(1f, (len - deadZone) * sensitivity / (1f - deadZone)) / len;
+        float m = Math.min(1f, (len - deadZone) * sensitivity / (1f - deadZone));
+        if (curve==1) m*=m;
+        else if (curve==2) m*=2f-m;
+        m/=len;
         out[0] = Math.round(ux * m * 32767);
         out[1] = Math.round(uy * m * 32767);
     }
@@ -298,6 +437,14 @@ final class GamepadLayout {
         o.put("v", VERSION);
         o.put("id", id);
         o.put("name", name);
+        o.put("template",template);
+        o.put("style",style);
+        o.put("swapAB",swapAB);
+        o.put("swapXY",swapXY);
+        o.put("dualKeys",dualKeys);
+        o.put("fighting",fighting);
+        o.put("showTrail",showTrail);
+        o.put("curve",curve);
         o.put("opacity", opacity);
         o.put("deadZone", deadZone);
         o.put("sensitivity", sensitivity);
@@ -322,11 +469,21 @@ final class GamepadLayout {
     /** Throws for what is not a layout of this version. Controls it does not know are left out, missing ones stay as they come. */
     static GamepadLayout fromJson(JSONObject o) throws JSONException {
         int version=o.getInt("v");
-        if (version!=VERSION && version!=1) throw new JSONException("version " + version);
+        if (version<1 || version>VERSION) throw new JSONException("version " + version);
         GamepadLayout l = new GamepadLayout(o.getString("id"), o.getString("name"));
+        String template=o.optString("template",l.template);
+        if (!builtIn(l.id) && builtIn(template)) l.template=template;
+        l.style=(int)clamp((float)o.optDouble("style",l.style),XBOX,PS);
+        l.curve=(int)clamp((float)o.optDouble("curve",0),0,2);
+        l.swapAB=o.optBoolean("swapAB",false);
+        l.swapXY=o.optBoolean("swapXY",false);
+        l.dualKeys=o.optBoolean("dualKeys",l.dualKeys);
+        l.fighting=o.optBoolean("fighting",l.fighting);
+        l.showTrail=o.optBoolean("showTrail",false);
         // Saved controls replace the built-in hidden set entirely
         for (int i = 0; i < N; i++) {
             l.hidden[i] = CONTROLS[i].extra();
+            l.scale[i]=1;
             if (!CONTROLS[i].extra()) l.bindings[i]=GamepadBinding.ORIGINAL;
         }
         l.deadZone=clamp((float)o.optDouble("deadZone", DEAD_ZONE),0f,0.4f);
@@ -346,7 +503,8 @@ final class GamepadLayout {
                 if (c.has("binding") && CONTROLS[i].kind!=MENU) {
                     try {
                         GamepadBinding binding=GamepadBinding.parse(c.getString("binding"));
-                        if (binding.kind==GamepadBinding.HID && CONTROLS[i].extra()
+                        if (binding==GamepadBinding.ORIGINAL && CONTROLS[i].extra()
+                                || binding.mask!=0 && CONTROLS[i].directional()
                                 || binding.kind==GamepadBinding.CHORD && CONTROLS[i].directional()
                                 || (binding.kind==GamepadBinding.DIRECTIONS || binding.kind==GamepadBinding.LOOK)
                                 && !CONTROLS[i].directional()) throw new IllegalArgumentException();

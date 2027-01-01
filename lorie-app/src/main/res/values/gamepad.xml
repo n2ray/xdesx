@@ -1,4 +1,10 @@
 <resources>
+    <string name="xd_pad_switch_layout">Switch</string>
+    <string name="xd_pad_fight_layout">Arcade · 6 buttons</string>
+    <string name="xd_pad_test">Test gamepad</string>
+    <string name="xd_pad_test_done">End test</string>
+    <string name="xd_pad_last">Last ·</string>
+    <string name="xd_pad_trace">D-pad</string>
     <string name="xd_pad_standard">Standard</string>
     <string name="xd_pad_simple">Simple</string>
     <string name="xd_pad_keyboard">Keyboard and mouse</string>
@@ -44,6 +50,20 @@
     <string name="xd_pad_target_point">Tap the target on the grid · Two fingers cancel</string>
     <string name="xd_pad_look">Mouse movement</string>
     <string name="xd_pad_chord_hint">Optional modifiers above · M1 left, M2 middle, M3 right</string>
+    <string name="xd_pad_controls">Controls and feel</string>
+    <string name="xd_pad_by_position">By position</string>
+    <string name="xd_pad_by_letter">By letter</string>
+    <string name="xd_pad_signal">%1$s → Xbox %2$s</string>
+    <string name="xd_pad_dual">Press between two buttons for both</string>
+    <string name="xd_pad_disc">8-way disc</string>
+    <string name="xd_pad_show_trail">Show recent directions</string>
+    <string name="xd_pad_swap_left">Swap left stick and D-pad</string>
+    <string name="xd_pad_curve">Stick response</string>
+    <string name="xd_pad_linear">Linear</string>
+    <string name="xd_pad_precise">Precise</string>
+    <string name="xd_pad_quick">Quick</string>
+    <string name="xd_pad_pad_bind">Gamepad button or combo</string>
+    <string name="xd_pad_pad_hint">Choose up to 4 buttons to press at once</string>
     <string name="xd_pad_controls_menu">Gamepad menu</string>
     <string name="xd_pad_flip_toolbar">Move toolbar to the opposite edge</string>
     <string name="xd_pad_left_stick">Left stick</string>

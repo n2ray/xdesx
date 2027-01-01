@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11;
 
-/** Layout bindings are immutable. Only names from this keyboard can be imported. */
+/** Immutable bindings. Native buttons use their absolute Xbox report bits. */
 final class GamepadBinding {
     static final String[] KEYS = {
         "Esc","1","2","3","4","5","6","7","8","9","0","-","=","⌫","Tab",
@@ -20,16 +20,31 @@ final class GamepadBinding {
     static final GamepadBinding MOUSE = new GamepadBinding(LOOK,"↔");
     static final String[] MOUSE_BUTTONS={"M1","M2","M3"};
 
-    final int kind;
+    final int kind, mask;
     final String label;
     final int[] scans;
     final float x, y, radius, aspect;
 
     private GamepadBinding(int kind, String label, int... keys) {
         this.kind=kind;
+        mask=0;
         this.label=label;
         scans=keys;
         x=y=radius=aspect=0;
+    }
+
+    private GamepadBinding(int buttons) {
+        kind=HID;
+        mask=buttons;
+        label=GamepadLayout.buttonNames(buttons);
+        scans=null;
+        x=y=radius=aspect=0;
+    }
+
+    static GamepadBinding pad(int mask) {
+        if (mask==0 || (mask & ~GamepadLayout.PAD_MASK)!=0 || Integer.bitCount(mask)>4)
+            throw new IllegalArgumentException("Invalid gamepad buttons");
+        return new GamepadBinding(mask);
     }
 
     /** Radius is a fraction of content height. Aspect is captured at calibration, never inferred on import. */
@@ -37,6 +52,7 @@ final class GamepadBinding {
         if (!(x>=0 && x<=1 && y>=0 && y<=1 && radius>=0 && radius<=1 && aspect>0 && aspect<=20))
             throw new IllegalArgumentException("Invalid touch target");
         kind=TOUCH;
+        mask=0;
         label="⊕";
         scans=null;
         this.x=x;
@@ -72,11 +88,13 @@ final class GamepadBinding {
     }
 
     String serialize() {
+        if (mask!=0) return "#"+mask;
         return kind==TOUCH ? "@"+x+","+y+","+radius+","+aspect : label;
     }
 
     static GamepadBinding parse(String value) {
         if (value.isEmpty()) return ORIGINAL;
+        if (value.startsWith("#")) return pad(Integer.parseInt(value.substring(1)));
         if (value.equals(WASD.label)) return WASD;
         if (value.equals(ARROWS.label)) return ARROWS;
         if (value.equals(MOUSE.label)) return MOUSE;

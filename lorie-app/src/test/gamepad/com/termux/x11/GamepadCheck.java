@@ -50,7 +50,8 @@ public final class GamepadCheck {
         check(GamepadBinding.chord("Alt").scans[0]==56 && GamepadBinding.chord("Z").scans[0]==44,"key table");
         GamepadBinding target=new GamepadBinding(.2f,.7f,.1f,2);
         check(GamepadBinding.parse(target.serialize()).matches(2.01f) && !target.matches(1.7f),"recalibration");
-        for (String invalid:new String[]{"@NaN,0,0,2","@1,2,1,1","Ctrl+Unknown","F1+F2"}) {
+        for (String invalid:new String[]{"@NaN,0,0,2","@1,2,1,1","Ctrl+Unknown","F1+F2",
+                "#0","#-1","#4","#32","#32768","#91","#notANumber"}) {
             try { GamepadBinding.parse(invalid); throw new AssertionError(invalid); }
             catch (IllegalArgumentException expected) { }
         }
@@ -129,6 +130,70 @@ public final class GamepadCheck {
         check(restored.bindings[0]==GamepadBinding.ORIGINAL && restored.fx[a]==.45f,"cancel edits");
     }
 
+    private static void profiles() throws Exception {
+        int a=GamepadLayout.index("a"), b=GamepadLayout.index("b"), x=GamepadLayout.index("x");
+        int extra=GamepadLayout.index("extra1"), stick=GamepadLayout.index("stick_l"), dpad=GamepadLayout.index("dpad");
+        GamepadLayout stock=new GamepadLayout(GamepadLayout.NINTENDO,"Switch");
+        check(GamepadLayout.recommended("pad/dev.eden.eden_emulator@10",false).equals(stock.id)
+                && GamepadLayout.recommended("pad/org.nx2a.sifu.test",false).equals(stock.id)
+                && GamepadLayout.recommended("pad/org.nx2a.sifu.testing",false).equals(GamepadLayout.STANDARD)
+                && GamepadLayout.recommended("custom/dev.eden.eden_emulator",true).equals(GamepadLayout.KEYBOARD),
+                "recommendations respect package, Android profile and input mode");
+        check(stock.caption(b).equals("A") && stock.buttonMask(b)==2 && stock.faceButton(b)==GamepadLayout.A
+                && stock.caption(x).equals("Y") && stock.buttonMask(x)==8,"Switch by position");
+        GamepadLayout l=stock.copy("mine","mine");
+        l.swapAB=true;
+        check(l.buttonMask(a)==2 && l.caption(a).equals("B") && l.buttonMask(x)==8,"independent AB swap");
+        l.swapXY=true;
+        check(l.buttonMask(x)==16 && l.capNames(1).equals("A") && stock.buttonMask(a)==1,"Switch by letter and copy");
+        l.style=GamepadLayout.PS;
+        l.swapAB=l.swapXY=false;
+        check(l.caption(a).equals("×") && l.caption(x).equals("□") && l.caption(GamepadLayout.index("lt")).equals("L2"),
+                "PlayStation legends");
+        l.bindings[extra]=GamepadBinding.pad(192);
+        l.hidden[extra]=false;
+        l.bindings[a]=GamepadBinding.pad(3);
+        l.dualKeys=false;
+        l.fighting=true;
+        l.showTrail=true;
+        l.curve=1;
+        l.swapLeft(2160,1080,1);
+        GamepadLayout out=GamepadLayout.fromJson(new JSONObject(l.toJson().toString()));
+        check(out.buttonMask(extra)==192 && out.caption(extra).equals("L1+R1")
+                && GamepadLayout.buttonNames(out.buttonMask(extra)).equals("LB+RB") && out.buttonMask(a)==3,
+                "chords and extra native keys round-trip");
+        check(!out.dualKeys && out.fighting && out.showTrail && out.curve==1 && out.template.equals(stock.id)
+                && out.fx[dpad]<out.fx[stick] && out.scale[dpad]>1,"swap, profile and tuning saved");
+        int[] axes=new int[2];
+        int last=0;
+        for (int curve:new int[]{1,0,2}) {
+            out.curve=curve;
+            out.stick(.55f,0,axes);
+            check(axes[0]>last && axes[1]==0,"increasing response");
+            last=axes[0];
+            out.stick(2,0,axes);
+            check(axes[0]==32767,"outside stick stays saturated");
+        }
+        JSONObject invalid=l.toJson();
+        invalid.getJSONObject("controls").getJSONObject("dpad").put("binding","#3");
+        try { GamepadLayout.fromJson(invalid); throw new AssertionError("button on D-pad"); }
+        catch (org.json.JSONException expected) { }
+        GamepadLayout fight=new GamepadLayout(GamepadLayout.FIGHT,"fight").copy("copy","copy");
+        out=GamepadLayout.fromJson(new JSONObject(fight.toJson().toString()));
+        check(out.fighting && out.caption(extra).equals("RB") && !out.hidden[extra] && out.scale[extra]>1,
+                "six-key preset copy");
+        float[] box=new float[4], tmp=new float[4];
+        for (int w:new int[]{720,1920,2400}) for (int i=0;i<GamepadLayout.N;i++) {
+            if (out.hidden[i]) continue;
+            out.box(i,w,1080,1.13f,box);
+            check(out.hit(box[0],box[1],w,1080,1.13f,false,tmp)==i,"fight control "+i);
+        }
+        out.reset();
+        check(out.template.equals(GamepadLayout.FIGHT) && out.buttonMask(extra)==128,"reset to source preset");
+        GamepadLayout v2=GamepadLayout.fromJson(new JSONObject().put("v",2).put("id","old").put("name","old"));
+        check(v2.style==GamepadLayout.XBOX && v2.buttonMask(b)==2 && v2.curve==0,"legacy Xbox output");
+    }
+
     private static void edges() {
         GamepadLayout layout=new GamepadLayout(GamepadLayout.STANDARD,"test");
         float[] b=new float[4], tmp=new float[4];
@@ -157,6 +222,7 @@ public final class GamepadCheck {
         edges();
         migration();
         mapping();
+        profiles();
         GamepadLayout layout = new GamepadLayout(GamepadLayout.STANDARD, "test");
         float[] box = new float[4];
         for (int width:new int[]{3200,2560,1920,720}) {

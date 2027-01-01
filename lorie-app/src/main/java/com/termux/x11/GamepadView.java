@@ -58,6 +58,7 @@ final class GamepadView extends FrameLayout {
     private GamepadTarget target;
     private final GamepadOutput output;
     private TextView trialButton;
+    private GamepadMonitor monitor;
     /** The layout as it was when editing began, for Cancel. */
     private GamepadLayout before;
     private int selected = -1;
@@ -163,13 +164,14 @@ final class GamepadView extends FrameLayout {
 
     void hide() {
         releaseAll();
+        if (preview) trial();
         closeMenu();
         if (target!=null) removeTarget();
         if (editing) stopEditing(false);
         pkg=null;
     }
 
-    boolean editing() { return editing || menuScroll.getVisibility()==VISIBLE; }
+    boolean editing() { return editing || preview || menuScroll.getVisibility()==VISIBLE; }
 
     /** Back: closes the menu or the editor first. False when there was neither, and the gamepad should go. */
     boolean back() {
@@ -205,67 +207,67 @@ final class GamepadView extends FrameLayout {
         TextView title = Style.label(c, c.getString(R.string.xd_pad_menu_title, layout.name), Style.TEXT_DIM, 12);
         title.setPadding(dp(10), dp(4), dp(10), dp(8));
         menu.addView(title);
-        item(R.string.xd_pad_resume, this::closeMenu);
-        item(R.string.xd_pad_capture, () -> { closeMenu(); host.capture(); });
-        item(R.string.xd_pad_exit, Style.DANGER, () -> { closeMenu(); host.exit(); });
+        new GamepadOptions(menu).actions(this::closeMenu,() -> { closeMenu(); host.exit(); });
+        String style=layout.usesHid()?" · "+GamepadOptions.style(layout):"";
+        item(c.getString(R.string.xd_pad_controls)+style+"  ›",() -> {
+            menuScroll.scrollTo(0,0);
+            controlOptions();
+        });
+        item(c.getString(R.string.xd_pad_menu_layout)+" · "+layout.name+"  ›",this::layoutMenu);
         item(R.string.xd_pad_edit, () -> {
             closeMenu();
             startEditing();
         });
-
-        item(c.getString(R.string.xd_pad_menu_layout) + " " + layout.name + " ›", () -> {
-            menu.removeAllViews();
-            item(R.string.xd_pad_cancel,this::openMenu);
-            for (GamepadLayout option:store.all()) {
-                if (!host.nativePad() && option.needsAndroid()) continue;
-                item((option==layout?"✓  ":"")+option.name, () -> {
-                    use(option);
-                    openMenu();
-                });
-            }
-            menuScroll.scrollTo(0,0);
-        });
+        item(R.string.xd_pad_test, this::startTest);
+        item(R.string.xd_pad_capture, () -> { closeMenu(); host.capture(); });
         if (host.nativePad() && layout.usesHid()) {
             item(c.getString(GameControls.hidReady() ? R.string.xd_pad_connected : R.string.xd_pad_pending,
                     GamepadHid.NAME) + "  ›", this::connectionHelp);
+        }
+        item((store.haptics()?"✓  ":"○  ")+c.getString(R.string.xd_pad_haptics_label), () -> {
+            store.setHaptics(!store.haptics());
+            openMenu();
+        });
+        menuScroll.scrollTo(0,0);
+        menuScroll.setVisibility(VISIBLE);
+    }
+
+    private void controlOptions() {
+        menu.removeAllViews();
+        item(R.string.xd_pad_done,this::openMenu);
+        // Keep the stock preset intact until the first change.
+        GamepadLayout draft=layout.copy(layout.id,layout.name);
+        new GamepadOptions(menu).controls(draft,
+                () -> draft.swapLeft(pad.getWidth(),pad.getHeight(),pad.sizeFactor),() -> {
+            saveEdits(layout,draft);
+            pad.refreshLabels();
+            controlOptions();
+        });
+    }
+
+    private void layoutMenu() {
+        menu.removeAllViews();
+        menuScroll.scrollTo(0,0);
+        Context c=getContext();
+        item(R.string.xd_pad_cancel,this::openMenu);
+        for (GamepadLayout option:store.all()) {
+            if (!host.nativePad() && option.needsAndroid()) continue;
+            item((option==layout?"✓  ":"")+option.name, () -> {
+                use(option);
+                openMenu();
+            });
         }
         item(R.string.xd_pad_new, () -> {
             use(store.add(layout, store.nextName(c.getString(R.string.xd_pad_name_n))));
             openMenu();
         });
         if (!GamepadLayout.builtIn(layout.id)) {
-            item(R.string.xd_pad_delete, () -> {
+            item(R.string.xd_pad_delete, Style.DANGER, () -> {
                 store.remove(layout);
-                use(store.forApp(null,custom));
+                use(store.forApp(pkg,custom));
                 openMenu();
             });
         }
-        item(c.getString(R.string.xd_pad_menu_opacity) + " " + Math.round(layout.opacity * 100) + "%", () -> {
-            layout.opacity = layout.opacity >= GamepadLayout.OPACITY_MAX - 0.01f
-                ? GamepadLayout.OPACITY_MIN : GamepadLayout.clamp(Math.round((layout.opacity + 0.1f) * 10) / 10f,
-                    GamepadLayout.OPACITY_MIN, GamepadLayout.OPACITY_MAX);
-            store.save();
-            openMenu();
-        });
-        item((store.haptics()?"✓  ":"○  ")+c.getString(R.string.xd_pad_haptics_label), () -> {
-            store.setHaptics(!store.haptics());
-            openMenu();
-        });
-        item(c.getString(layout.floatingSticks ? R.string.xd_pad_sticks_floating : R.string.xd_pad_sticks_fixed), () -> {
-            layout.floatingSticks = !layout.floatingSticks;
-            store.save();
-            openMenu();
-        });
-        item(c.getString(R.string.xd_pad_dead_zone, Math.round(layout.deadZone*100)), () -> {
-            layout.deadZone=(Math.round(layout.deadZone*20)+1)%9/20f;
-            store.save();
-            openMenu();
-        });
-        item(c.getString(R.string.xd_pad_sensitivity, Math.round(layout.sensitivity*100)), () -> {
-            layout.sensitivity=layout.sensitivity>=3 ? 0.5f : layout.sensitivity+0.25f;
-            store.save();
-            openMenu();
-        });
         item(R.string.xd_pad_copy, () -> {
             String text = store.copyText(layout);
             ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -348,6 +350,12 @@ final class GamepadView extends FrameLayout {
         applyLayout();
     }
 
+    private void saveEdits(GamepadLayout source, GamepadLayout draft) {
+        layout=store.forEditing(pkg,source);
+        layout.set(draft);
+        store.save();
+    }
+
     private void applyLayout() {
         host.hid(layout.usesHid());
         pad.refreshLabels();
@@ -382,7 +390,7 @@ final class GamepadView extends FrameLayout {
         hideButton = barButton(editBar, R.string.xd_pad_hide, () -> {
             if (selected < 0) return;
             if (!host.nativePad() && layout.hidden[selected] &&
-                    (layout.bindings[selected]==GamepadBinding.ORIGINAL || layout.bindings[selected].kind==GamepadBinding.TOUCH)) {
+                    (layout.bindings[selected].kind==GamepadBinding.HID || layout.bindings[selected].kind==GamepadBinding.TOUCH)) {
                 chooseBinding();
                 return;
             }
@@ -392,10 +400,7 @@ final class GamepadView extends FrameLayout {
         });
         barButton(editBar, R.string.xd_pad_reset_one, () -> {
             if (selected < 0) return;
-            layout.moved[selected] = false;
-            layout.scale[selected] = 1f;
-            layout.hidden[selected] = false;
-            layout.bindings[selected]=defaults().bindings[selected];
+            layout.resetControl(selected,defaults());
             showSelected();
         });
         barButton(editBar,R.string.xd_pad_reset_all,() -> {
@@ -416,7 +421,7 @@ final class GamepadView extends FrameLayout {
     }
 
     private GamepadLayout defaults() {
-        return new GamepadLayout(host.nativePad()?layout.id:GamepadLayout.KEYBOARD,layout.name);
+        return new GamepadLayout(host.nativePad()?layout.template:GamepadLayout.KEYBOARD,layout.name);
     }
 
     private void startEditing() {
@@ -435,17 +440,10 @@ final class GamepadView extends FrameLayout {
     private void stopEditing(boolean keep) {
         if (preview) trial();
         pad.release();
-        if (keep && GamepadLayout.builtIn(before.id)) {
-            // Keep the stock templates reusable across games and target platforms.
-            use(store.add(layout,store.nextName(getContext().getString(R.string.xd_pad_name_n))));
-        } else {
-            if (keep) {
-                before.set(layout);
-                store.save();
-            }
-            layout=before;
-            if (keep) applyLayout();
-        }
+        if (keep) {
+            saveEdits(before,layout);
+            applyLayout();
+        } else layout=before;
         before = null;
         editing = false;
         selected = -1;
@@ -463,7 +461,10 @@ final class GamepadView extends FrameLayout {
                 else if (c.kind==GamepadLayout.STICK_R) name=getContext().getString(R.string.xd_pad_right_stick);
                 else if (c.kind==GamepadLayout.DPAD) name=getContext().getString(R.string.xd_pad_dpad);
                 else name=c.label;
-                if (layout.bindings[selected]!=GamepadBinding.ORIGINAL) name+=" → "+layout.bindings[selected].label;
+                if (layout.bindings[selected].kind!=GamepadBinding.HID) name+=" → "+layout.bindings[selected].label;
+                else if (layout.buttonMask(selected)!=0)
+                    name=getContext().getString(R.string.xd_pad_signal,layout.caption(selected),
+                            GamepadLayout.buttonNames(layout.buttonMask(selected)));
             }
             editLabel.setText(getContext().getString(R.string.xd_pad_selected, name));
         }
@@ -475,17 +476,37 @@ final class GamepadView extends FrameLayout {
         pad.refreshLabels();
     }
 
+    private void startTest() {
+        closeMenu();
+        trial();
+    }
+
     private void trial() {
         pad.release();
         preview=!preview;
-        trialButton.setText(preview ? R.string.xd_pad_edit : R.string.xd_pad_trial);
+        trialButton.setText(!preview ? R.string.xd_pad_trial :
+                editing ? R.string.xd_pad_edit : R.string.xd_pad_test_done);
         for (int i=0;i<editBar.getChildCount();i++) {
             View v=editBar.getChildAt(i);
             if (v!=trialButton) v.setVisibility(preview?GONE:VISIBLE);
         }
+        LayoutParams bar=(LayoutParams)editScroll.getLayoutParams();
+        bar.width=preview ? -2 : -1;
+        if (preview) bar.gravity|=Gravity.CENTER_HORIZONTAL;
+        else bar.gravity&=~Gravity.HORIZONTAL_GRAVITY_MASK;
+        editScroll.setLayoutParams(bar);
         editScroll.scrollTo(0,0);
-        editHint.setText(preview ? getContext().getString(R.string.xd_pad_trial_hint) :
-                getContext().getString(R.string.xd_pad_edit_hint,layout.name));
+        editScroll.setVisibility(preview || editing ? VISIBLE : GONE);
+        editHint.setVisibility(preview || editing ? VISIBLE : GONE);
+        if (preview) {
+            monitor=new GamepadMonitor(editHint,layout,pad::pressed,pad.trail);
+            monitor.update(0,0,0,0,0,0,0);
+        } else {
+            editHint.removeCallbacks(monitor);
+            monitor=null;
+            editHint.setText(getContext().getString(R.string.xd_pad_edit_hint,layout.name));
+        }
+        if (overlay) setBackgroundColor(preview ? 0x9908101d : 0);
         pad.refreshLabels();
     }
 
@@ -493,8 +514,7 @@ final class GamepadView extends FrameLayout {
         for (int i=0;i<GamepadLayout.N;i++) {
             if (!GamepadLayout.CONTROLS[i].extra() || !layout.hidden[i]) continue;
             selected=i;
-            layout.bindings[i]=GamepadBinding.chord(GamepadLayout.CONTROLS[i].label);
-            layout.hidden[i]=false;
+            // Only bind() reveals the slot. Cancelling leaves the layout unchanged.
             showSelected();
             chooseBinding();
             return;
@@ -529,7 +549,12 @@ final class GamepadView extends FrameLayout {
         editScroll.setVisibility(GONE);
         menu.removeAllViews();
         item(R.string.xd_pad_cancel,this::closeMenu);
-        if (host.nativePad() && !control.extra()) item(R.string.xd_pad_original,() -> bind(GamepadBinding.ORIGINAL));
+        if (host.nativePad() && !control.directional()) item(R.string.xd_pad_pad_bind,() -> {
+            menuScroll.scrollTo(0,0);
+            new GamepadOptions(menu).picker(layout,layout.bindings[selected].mask,this::chooseBinding,this::bind);
+        });
+        if (host.nativePad() && !control.extra() && layout.bindings[selected]!=GamepadBinding.ORIGINAL)
+            item(R.string.xd_pad_original,() -> bind(GamepadBinding.ORIGINAL));
         if (host.nativePad()) item(R.string.xd_pad_target,() -> {
             if (!(aspect>0 && aspect<=20)) {
                 Toast.makeText(getContext(),R.string.xd_pad_recalibrate,Toast.LENGTH_SHORT).show();
@@ -603,6 +628,7 @@ final class GamepadView extends FrameLayout {
 
     private static final class Touch {
         int control;
+        int faces=-1;
         /** Where it went down: a floating stick's centre. */
         float ox, oy, x, y;
         /** Editing: from the finger to the control's centre; and whether it moved enough to be a drag. */
@@ -611,6 +637,11 @@ final class GamepadView extends FrameLayout {
     }
 
     private final class Pad extends View {
+        private final GamepadGestures gestures=new GamepadGestures();
+        private final String[] arrows={"↑","↗","→","↘","↓","↙","←","↖"};
+        private int dpad=GamepadHid.HAT_NONE;
+        private final StringBuilder trail=new StringBuilder(10);
+        private final Runnable clearTrail=() -> { trail.setLength(0); invalidate(); };
         private final SparseArray<Touch> touches = new SparseArray<>(GamepadLayout.N);
         private final Touch[] fingers = new Touch[32]; // Android pointer IDs are 0..31.
         private final float dp=getResources().getDisplayMetrics().density;
@@ -641,10 +672,11 @@ final class GamepadView extends FrameLayout {
 
         /** Resolve the labels on a layout change, not during pointer movement. */
         private void refreshLabels() {
+            gestures.arrange(layout,getWidth(),getHeight(),sizeFactor);
             for (int i=0;i<GamepadLayout.N;i++) {
                 GamepadBinding binding=layout.bindings[i];
                 GamepadLayout.Control control=GamepadLayout.CONTROLS[i];
-                String label=binding==GamepadBinding.ORIGINAL ? control.label : binding.label;
+                String label=layout.caption(i);
                 if (!binding.matches(aspect)) label="!";
                 else if (binding.kind==GamepadBinding.TOUCH) {
                     // Distinguish mapped buttons without changing the saved touch target.
@@ -665,8 +697,11 @@ final class GamepadView extends FrameLayout {
             if (sentAny) host.end();
             sentAny = false;
             buttons = 0;
-            hat = GamepadHid.HAT_NONE;
+            hat = dpad = GamepadHid.HAT_NONE;
+            removeCallbacks(clearTrail);
+            trail.setLength(0);
             lx = ly = rx = ry = lt = rt = 0;
+            if (preview) monitor.update(buttons,lx,ly,rx,ry,lt,rt);
             invalidate();
         }
 
@@ -683,7 +718,8 @@ final class GamepadView extends FrameLayout {
         @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo node) {
             super.onInitializeAccessibilityNodeInfo(node);
             if (menuScroll.getVisibility()==VISIBLE) node.setContentDescription(getContext().getString(android.R.string.cancel));
-            else if (preview) node.setContentDescription(getContext().getString(R.string.xd_pad_edit));
+            else if (preview) node.setContentDescription(getContext().getString(
+                    editing ? R.string.xd_pad_edit : R.string.xd_pad_test_done));
             else if (editing) {
                 node.setScrollable(true);
                 node.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
@@ -726,51 +762,70 @@ final class GamepadView extends FrameLayout {
                 int k = e.getActionIndex();
                 float x = e.getX(k), y = e.getY(k);
                 int hit = layout.hit(x, y, W, H, f, false, tmp);
-                if (hit<0 && overlay && !editing && a==MotionEvent.ACTION_DOWN) return false;
+                int faces=gestures.faces(layout,hit,x,y,0);
+                if (faces>0) hit=Integer.numberOfTrailingZeros(faces);
+                if (hit<0 && overlay && !editing && !preview && a==MotionEvent.ACTION_DOWN) return false;
                 if (hit >= 0 && GamepadLayout.CONTROLS[hit].kind == GamepadLayout.MENU) {
-                    return performClick();
+                    return preview || performClick();
                 }
                 if (hit>=0 && !layout.bindings[hit].matches(aspect)) {
                     Toast.makeText(getContext(),R.string.xd_pad_recalibrate,Toast.LENGTH_SHORT).show();
                     return true;
                 }
-                if (hit >= 0 && touchOf(hit)==null) {
+                if (hit >= 0 && (faces>0 || !pressed(hit))) {
                     if (store.haptics()) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     Touch t=fingers[e.getPointerId(k)];
                     t.control = hit;
+                    t.faces=faces;
                     t.ox = t.x = x;
                     t.oy = t.y = y;
                     touches.put(e.getPointerId(k), t);
                 }
             } else if (a == MotionEvent.ACTION_MOVE) {
-                for (int k = 0; k < e.getPointerCount(); k++) {
-                    Touch t = touches.get(e.getPointerId(k));
-                    if (t == null) continue;
-                    if (!preview && layout.bindings[t.control].kind==GamepadBinding.LOOK)
-                        output.look((e.getX(k)-t.x)*layout.sensitivity,(e.getY(k)-t.y)*layout.sensitivity);
-                    t.x = e.getX(k);
-                    t.y = e.getY(k);
-                    // A face button slid off onto another: that one now (a thumb rolls from A to B)
-                    if (GamepadLayout.CONTROLS[t.control].face() && layout.bindings[t.control]==GamepadBinding.ORIGINAL) {
-                        int now = layout.hit(t.x, t.y, W, H, f, false, tmp);
-                        if (now >= 0 && now != t.control && GamepadLayout.CONTROLS[now].face() &&
-                                layout.bindings[now]==GamepadBinding.ORIGINAL && touchOf(now)==null) {
-                            layout.box(now, W, H, f, tmp);
-                            if (GamepadLayout.sdf(now,tmp,t.x,t.y)<-tmp[2]*.12f) t.control=now;
-                        }
-                    }
-                }
+                // Android batches fast rolls into one event. Preserve intermediate digital changes only.
+                for (int h=0;h<e.getHistorySize();h++) if (move(e,h,W,H,f)) update(W,H,f);
+                move(e,-1,W,H,f);
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) {
                 touches.remove(e.getPointerId(e.getActionIndex()));
             }
-            if (!preview) update(W,H,f);
+            update(W,H,f);
             invalidate();
             return true;
+        }
+
+        private boolean move(MotionEvent e,int history,float w,float h,float f) {
+            boolean changed=false;
+            for (int k=0;k<e.getPointerCount();k++) {
+                Touch t=touches.get(e.getPointerId(k));
+                if (t==null) continue;
+                boolean direction=GamepadLayout.CONTROLS[t.control].kind==GamepadLayout.DPAD;
+                if (history>=0 && t.faces<0 && !direction) continue;
+                float x=history<0 ? e.getX(k) : e.getHistoricalX(k,history);
+                float y=history<0 ? e.getY(k) : e.getHistoricalY(k,history);
+                if (x==t.x && y==t.y) continue;
+                if (!preview && history<0 && layout.bindings[t.control].kind==GamepadBinding.LOOK)
+                    output.look((x-t.x)*layout.sensitivity,(y-t.y)*layout.sensitivity);
+                t.x=x;
+                t.y=y;
+                if (t.faces>=0) {
+                    int hit=layout.hit(x,y,w,h,f,false,tmp);
+                    int next=Math.max(0,gestures.faces(layout,hit,x,y,t.faces));
+                    if (next!=t.faces && Integer.bitCount(next)==2 && store.haptics())
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    changed|=t.faces!=next;
+                    t.faces=next;
+                } else if (direction && history>=0) {
+                    layout.box(t.control,w,h,f,tmp);
+                    changed|=GamepadGestures.hat(x-tmp[0],y-tmp[1],tmp[2],layout.fighting,dpad)!=dpad;
+                }
+            }
+            return changed;
         }
 
         /** The state from the fingers, sent when it changed. */
         private void update(float W, float H, float f) {
             int nb = 0, nh = GamepadHid.HAT_NONE, nlx = 0, nly = 0, nrx = 0, nry = 0, nlt = 0, nrt = 0;
+            int direction=GamepadHid.HAT_NONE;
             for (int k = 0; k < touches.size(); k++) {
                 Touch t = touches.valueAt(k);
                 GamepadLayout.Control c = GamepadLayout.CONTROLS[t.control];
@@ -778,14 +833,18 @@ final class GamepadView extends FrameLayout {
                 GamepadBinding binding=layout.bindings[t.control];
                 float cx = layout.floatingSticks && c.kind!=GamepadLayout.DPAD ? t.ox : b[0];
                 float cy = layout.floatingSticks && c.kind!=GamepadLayout.DPAD ? t.oy : b[1];
-                if (c.directional()) layout.stick((t.x-cx)/b[2],(t.y-cy)/b[3],axes);
-                if (binding!=GamepadBinding.ORIGINAL) {
+                if (c.kind==GamepadLayout.DPAD)
+                    direction=GamepadGestures.hat(t.x-cx,t.y-cy,b[2],layout.fighting,dpad);
+                if (c.directional() && (c.kind!=GamepadLayout.DPAD || binding.kind==GamepadBinding.TOUCH))
+                    layout.stick((t.x-cx)/b[2],(t.y-cy)/b[3],axes);
+                if (!preview && binding.kind!=GamepadBinding.HID) {
                     switch (binding.kind) {
                         case GamepadBinding.CHORD:
                             for (int scan:binding.scans) output.press(scan);
                             break;
                         case GamepadBinding.DIRECTIONS:
-                            output.direction(binding,GamepadLayout.hat(axes[0],axes[1],32767));
+                            output.direction(binding,c.kind==GamepadLayout.DPAD ? direction :
+                                    GamepadLayout.hat(axes[0],axes[1],32767));
                             break;
                         case GamepadBinding.TOUCH:
                             if (binding.matches(aspect)) output.touch(t.control,binding,
@@ -796,16 +855,15 @@ final class GamepadView extends FrameLayout {
                 }
                 switch (c.kind) {
                     case GamepadLayout.TRIGGER:
-                        int pull=GamepadLayout.trigger(t.y-t.oy,b[3]);
-                        if (c.button == GamepadLayout.L2) nlt = pull;
-                        else nrt = pull;
-                        if (pull<128) break;
-                        // fall through: the L2 / R2 button too, for games that read only that
                     case GamepadLayout.BUTTON:
-                        nb |= 1 << (c.button - 1);
+                        int mask=t.faces>=0 ? GamepadGestures.buttons(layout,t.faces) : layout.buttonMask(t.control);
+                        int pull=c.kind==GamepadLayout.TRIGGER ? GamepadLayout.trigger(t.y-t.oy,b[3]) : 255;
+                        if ((mask & (1<<(GamepadLayout.L2-1)))!=0) nlt=Math.max(nlt,pull);
+                        if ((mask & (1<<(GamepadLayout.R2-1)))!=0) nrt=Math.max(nrt,pull);
+                        if (pull>=128) nb|=mask;
                         break;
                     case GamepadLayout.DPAD:
-                        nh = GamepadLayout.hat(t.x - b[0], t.y - b[1], b[2]);
+                        nh=direction;
                         break;
                     case GamepadLayout.STICK_L:
                     case GamepadLayout.STICK_R:
@@ -818,6 +876,20 @@ final class GamepadView extends FrameLayout {
                         }
                         break;
                 }
+            }
+            if (direction!=dpad && direction!=GamepadHid.HAT_NONE &&
+                    (preview || layout.fighting && layout.showTrail)) {
+                if (trail.length()==10) trail.deleteCharAt(0);
+                trail.append(arrows[direction]);
+                if (!preview) {
+                    removeCallbacks(clearTrail);
+                    postDelayed(clearTrail,1300);
+                }
+            }
+            dpad=direction;
+            if (preview) {
+                monitor.update(nb,nlx,nly,nrx,nry,nlt,nrt);
+                return;
             }
             output.flush();
             boolean changed = nb != buttons || nh != hat || nlx != lx || nly != ly || nrx != rx || nry != ry || nlt != lt || nrt != rt;
@@ -849,6 +921,7 @@ final class GamepadView extends FrameLayout {
                     Touch t=fingers[e.getPointerId(0)];
                     t.dragging=false;
                     t.control = hit;
+                    t.faces=-1;
                     t.ox = x;
                     t.oy = y;
                     t.dx = b[0] - x;
@@ -876,6 +949,7 @@ final class GamepadView extends FrameLayout {
             if (touches.size() > 0) release();
             sizeFactor=Math.min(1.13f,GamepadLayout.sizeFactor(GamepadLayout.unit(w,h),
                     getResources().getDisplayMetrics().ydpi));
+            gestures.arrange(layout,w,h,sizeFactor);
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -883,8 +957,22 @@ final class GamepadView extends FrameLayout {
             boolean edit=editing && !preview;
             if (edit) canvas.drawColor(0x55061020);
             int alpha=Math.round(layout.opacity*255);
+            if (edit) gestures.arrange(layout,w,h,f);
+            line.setStrokeCap(Paint.Cap.BUTT);
+            for (int i=0;i<gestures.count;i++) {
+                GamepadGestures.Link link=gestures.links[i];
+                boolean lit=false;
+                if (!edit) for (int k=0;k<touches.size();k++) lit|=touches.valueAt(k).faces==link.controls;
+                float dx=link.ux*link.half, dy=link.uy*link.half;
+                line.setColor(lit ? SELECTED : ICE);
+                line.setAlpha(lit ? 236 : edit ? 144 : Math.max(42,alpha/2));
+                line.setStrokeWidth(2*link.radius);
+                canvas.drawLine(link.x-dx,link.y-dy,link.x+dx,link.y+dy,line);
+            }
+            line.setStrokeCap(Paint.Cap.ROUND);
             for (int i=0;i<GamepadLayout.N;i++) {
                 GamepadLayout.Control c=GamepadLayout.CONTROLS[i];
+                if (preview && c.kind==GamepadLayout.MENU) continue;
                 if (layout.hidden[i] && (!edit || c.extra())) continue;
                 layout.box(i,w,h,f,b);
                 int a=layout.hidden[i] ? 12 : edit ? 180 : c.kind==GamepadLayout.MENU ? Math.max(alpha,144) : alpha;
@@ -900,9 +988,14 @@ final class GamepadView extends FrameLayout {
         }
 
         private Touch touchOf(int i) {
-            for (int k=0;k<touches.size();k++) if (touches.valueAt(k).control==i) return touches.valueAt(k);
+            for (int k=0;k<touches.size();k++) {
+                Touch t=touches.valueAt(k);
+                if (t.faces>=0 ? (t.faces & (1<<i))!=0 : t.control==i) return t;
+            }
             return null;
         }
+
+        boolean pressed(int i) { return touchOf(i)!=null; }
 
         private void drawSelection(Canvas canvas,int i) {
             float rad=GamepadLayout.corner(i,b);
@@ -973,8 +1066,8 @@ final class GamepadView extends FrameLayout {
         private void drawButton(Canvas canvas,int i,Touch t,int a) {
             GamepadLayout.Control c=GamepadLayout.CONTROLS[i];
             GamepadBinding binding=layout.bindings[i];
-            boolean down=t!=null, face=c.face() && binding==GamepadBinding.ORIGINAL;
-            int color=face ? accent(c.button) : ICE;
+            boolean down=t!=null, face=c.face() && binding.kind==GamepadBinding.HID;
+            int color=face ? accent(layout.faceButton(i)) : ICE;
             float hx=b[2], hy=b[3];
             cap(canvas,b[0],b[1],hx,hy,GamepadLayout.corner(i,b),
                     down?color:CAP,down?244:Math.min(235,59+a),down?WHITE:face?color:RIM,
@@ -982,7 +1075,7 @@ final class GamepadView extends FrameLayout {
             float size=Math.min(hy*1.13f,Math.max(13*dp,GamepadLayout.unit(getWidth(),getHeight())*.051f));
             label(canvas,captions[i],b[0],b[1],size,hx*1.72f,down?INK:face?color:WHITE,
                     down?255:Math.min(255,60+a*3/2));
-            if (down && c.kind==GamepadLayout.TRIGGER && binding==GamepadBinding.ORIGINAL) {
+            if (down && c.kind==GamepadLayout.TRIGGER && binding.kind==GamepadBinding.HID) {
                 float pull=GamepadLayout.trigger(t.y-t.oy,hy)/255f;
                 line.setColor(INK);
                 line.setStrokeWidth(2*dp);
@@ -1024,8 +1117,34 @@ final class GamepadView extends FrameLayout {
 
         private void drawDpad(Canvas canvas,Touch t,int a) {
             float s=b[2], half=.34f*s, shift=s-half;
-            int h=t==null ? GamepadHid.HAT_NONE : GamepadLayout.hat(t.x-b[0],t.y-b[1],s);
+            int h=t==null ? GamepadHid.HAT_NONE : dpad;
             cap(canvas,b[0],b[1],s,s,s,CAP,Math.min(200,24+a*2/3),RIM,Math.min(165,24+a/2));
+            if (layout.fighting) {
+                float radius=s*.57f;
+                r.set(b[0]-radius,b[1]-radius,b[0]+radius,b[1]+radius);
+                line.setStrokeCap(Paint.Cap.BUTT);
+                line.setStrokeWidth(.74f*s);
+                for (int i=0;i<8;i++) {
+                    boolean lit=h==i;
+                    float angle=i*45-90;
+                    line.setColor(lit ? ICE : 0xff394b63);
+                    line.setAlpha(lit ? 246 : Math.min(196,42+a));
+                    canvas.drawArc(r,angle-21,42,false,line);
+                    float x=b[0]+radius*(float)Math.cos(Math.toRadians(angle));
+                    float y=b[1]+radius*(float)Math.sin(Math.toRadians(angle));
+                    label(canvas,arrows[i],x,y,s*.33f,s*.38f,lit ? INK : WHITE,lit ? 255 : Math.min(245,88+a));
+                }
+                line.setStrokeCap(Paint.Cap.ROUND);
+                if (!preview && trail.length()>0) {
+                    float y=b[1]-s-14*dp;
+                    if (y<12*dp) y=b[1]+s+14*dp;
+                    float width=Math.min(getWidth()*.45f,(12+trail.length()*8)*dp);
+                    float x=GamepadLayout.clamp(b[0],width,getWidth()-width);
+                    cap(canvas,x,y,width,12*dp,12*dp,INK,215,ICE,140);
+                    label(canvas,trail.toString(),x,y,15*dp,width*1.85f,WHITE,255);
+                }
+                return;
+            }
             dpadPill(canvas,b[0],b[1]-shift,half,"▲",h==7 || h==0 || h==1,a);
             dpadPill(canvas,b[0],b[1]+shift,half,"▼",h>=3 && h<=5,a);
             dpadPill(canvas,b[0]-shift,b[1],half,"◀",h>=5 && h<=7,a);

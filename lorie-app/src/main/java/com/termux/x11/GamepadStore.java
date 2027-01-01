@@ -20,13 +20,17 @@ final class GamepadStore {
     private static final String PREFS = "gamepad", LAYOUTS = "layouts", FOR = "layout_for_", HAPTICS = "haptics";
 
     private final SharedPreferences prefs;
+    private final String namePattern;
     private final List<GamepadLayout> layouts = new ArrayList<>();
 
     GamepadStore(Context c) {
         prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        namePattern=c.getString(R.string.xd_pad_name_n);
         load();
         addTemplate(GamepadLayout.KEYBOARD, c.getString(R.string.xd_pad_keyboard));
         addTemplate(GamepadLayout.SIMPLE, c.getString(R.string.xd_pad_simple));
+        addTemplate(GamepadLayout.FIGHT, c.getString(R.string.xd_pad_fight_layout));
+        addTemplate(GamepadLayout.NINTENDO, c.getString(R.string.xd_pad_switch_layout));
         addTemplate(GamepadLayout.STANDARD, c.getString(R.string.xd_pad_standard));
     }
 
@@ -72,10 +76,19 @@ final class GamepadStore {
         return null;
     }
 
-    /** The layout this app had last, or the standard one. pkg may be null. */
+    /** Explicit choices take precedence, including a deliberate return to the Xbox layout. */
     GamepadLayout forApp(String pkg, boolean custom) {
         GamepadLayout l = pkg != null ? find(prefs.getString(FOR + pkg, null)) : null;
-        return l != null ? l : find(custom ? GamepadLayout.KEYBOARD : GamepadLayout.STANDARD);
+        return l != null ? l : find(GamepadLayout.recommended(pkg,custom));
+    }
+
+    /** Menu changes take the same private copy as committing an edit of a stock layout. */
+    GamepadLayout forEditing(String pkg, GamepadLayout layout) {
+        if (!GamepadLayout.builtIn(layout.id)) return layout;
+        GamepadLayout copy=layout.copy("u"+System.currentTimeMillis(),nextName(namePattern));
+        layouts.add(copy);
+        useFor(pkg,copy);
+        return copy;
     }
 
     void useFor(String pkg, GamepadLayout l) {

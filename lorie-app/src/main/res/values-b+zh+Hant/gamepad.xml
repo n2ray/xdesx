@@ -1,4 +1,10 @@
 <resources>
+    <string name="xd_pad_switch_layout">Switch</string>
+    <string name="xd_pad_fight_layout">格鬥 · 六鍵</string>
+    <string name="xd_pad_test">測試手把</string>
+    <string name="xd_pad_test_done">結束測試</string>
+    <string name="xd_pad_last">上次 ·</string>
+    <string name="xd_pad_trace">方向</string>
     <string name="xd_pad_standard">標準</string>
     <string name="xd_pad_simple">簡潔</string>
     <string name="xd_pad_keyboard">鍵盤與滑鼠</string>
@@ -44,6 +50,20 @@
     <string name="xd_pad_target_point">在格線中點一下目標位置 · 雙指取消</string>
     <string name="xd_pad_look">移動滑鼠</string>
     <string name="xd_pad_chord_hint">上方可選組合鍵 · M1 左鍵，M2 中鍵，M3 右鍵</string>
+    <string name="xd_pad_controls">操控設定</string>
+    <string name="xd_pad_by_position">依位置</string>
+    <string name="xd_pad_by_letter">依字母</string>
+    <string name="xd_pad_signal">%1$s → Xbox %2$s</string>
+    <string name="xd_pad_dual">按相鄰鍵之間，同時觸發雙鍵</string>
+    <string name="xd_pad_disc">格鬥圓盤</string>
+    <string name="xd_pad_show_trail">顯示近期方向輸入</string>
+    <string name="xd_pad_swap_left">互換左搖桿和方向鍵位置</string>
+    <string name="xd_pad_curve">搖桿反應曲線</string>
+    <string name="xd_pad_linear">線性</string>
+    <string name="xd_pad_precise">精細</string>
+    <string name="xd_pad_quick">快速</string>
+    <string name="xd_pad_pad_bind">控制器按鍵或組合鍵</string>
+    <string name="xd_pad_pad_hint">選擇 1 到 4 個同時按下的控制器按鍵</string>
     <string name="xd_pad_controls_menu">控制器選單</string>
     <string name="xd_pad_flip_toolbar">切換工具列上下位置</string>
     <string name="xd_pad_left_stick">左搖桿</string>
