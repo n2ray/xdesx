@@ -16,7 +16,7 @@ const T = zh ? {
   noVideo: '这个浏览器不能播放 H.264 视频流，请换 Safari、Chrome、Edge 或 Firefox', connect: '连接',
   noteHttp: '提示：添加到主屏幕后，可以像 App 一样全屏使用。',
   full: '全屏', exitFull: '退出网页全屏', window: '返回窗口', kbd: '键盘', sound: '开启声音', audioReady: '声音已开启', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
-  back: '后退', home: '显示桌面', tools: '工具', finger: '触屏', trackpad: '触控板',
+  back: '后退', tools: '工具', finger: '触屏', trackpad: '触控板',
   askControl: '要在这里操作桌面，请在手机的「更多 → 无线显示」里打开「允许它操作桌面」', control: '现在可以在这里操作桌面了',
   fingerHint: '触屏：点哪里就操作哪里，滑动滚动，长按是右键，长按再拖是拖动', trackpadHint: '触控板：单指移动光标，轻点是左键，双指轻点是右键，双指滑动滚动',
   backBlocked: '要离开，请点顶部的箭头，再点「断开」', bye: '已断开。', reconnect: '重新连接',
@@ -30,7 +30,7 @@ const T = zh ? {
   noVideo: 'This browser cannot play an H.264 stream. Try Safari, Chrome, Edge or Firefox', connect: 'Connect',
   noteHttp: 'Tip: add this page to the home screen to use it full screen like an app.',
   full: 'Full screen', exitFull: 'Exit browser full screen', window: 'Restore window', kbd: 'Keyboard', sound: 'Enable sound', audioReady: 'Sound enabled', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
-  back: 'Back', home: 'Show desktop', tools: 'Tools', finger: 'Touch', trackpad: 'Trackpad',
+  back: 'Back', tools: 'Tools', finger: 'Touch', trackpad: 'Trackpad',
   askControl: 'To use the desktop from here, turn on "Let it use the desktop" on the phone, under More, Wireless display', control: 'You can use the desktop from here now',
   fingerHint: 'Touch: tap what you want, swipe to scroll, hold for a right click, hold and move to drag', trackpadHint: 'Trackpad: one finger moves the pointer, tap to click, two fingers tap for a right click or scroll',
   backBlocked: 'To leave, tap the top arrow, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
@@ -85,10 +85,10 @@ function browserId() {
   return id;
 }
 
+const iPad = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 function browserName() {
   const u = navigator.userAgent;
-  const touchMac = /Macintosh/.test(u) && navigator.maxTouchPoints > 1;
-  const dev = /iPad/.test(u) || touchMac ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android'
+  const dev = iPad ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android'
     : /Mac OS X/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'ChromeOS' : /Linux/.test(u) ? 'Linux' : 'Browser';
   const br = /Edg\//.test(u) ? 'Edge' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : '';
   return br ? dev + ' ' + br : dev;
@@ -394,6 +394,14 @@ function onMessage(v) {
   }
 }
 
+// A touchscreen laptop can still have a mouse as its primary pointer.
+const coarsePointer = matchMedia('(pointer: coarse)');
+function showKeyboardButton() {
+  const mobile = iPad || /Android|iPhone|iPod/.test(navigator.userAgent);
+  $('b-kbd').classList.toggle('hidden', viewOnly || !navigator.maxTouchPoints || !(mobile || coarsePointer.matches));
+}
+coarsePointer.addEventListener('change', showKeyboardButton);
+
 // The phone's user allowed this browser to work the desktop, or took that back
 function setControl(on) {
   if (!on) releaseAll();
@@ -402,7 +410,8 @@ function setControl(on) {
   stage.classList.add('picture-cursor');
   tools.classList.toggle('control', on);
   showWindowAction(on && appFullscreen);
-  for (const id of ['b-kbd', 'b-back']) $(id).classList.toggle('hidden', viewOnly);
+  $('b-back').classList.toggle('hidden', viewOnly);
+  showKeyboardButton();
   $('b-touch').classList.toggle('hidden', viewOnly || !navigator.maxTouchPoints);
   showTouchMode();
 }
@@ -1313,19 +1322,16 @@ function showWindowAction(active) {
   hideTip();
   appFullscreen = active && !viewOnly;
   $('b-window').classList.toggle('hidden', !appFullscreen);
-  $('b-home').classList.toggle('hidden', viewOnly || appFullscreen);
 }
 function onFullscreen() { toolLabel('b-full', 'full', 'exitFull', !!fullscreenEl()); }
 document.addEventListener('fullscreenchange', onFullscreen);
 document.addEventListener('webkitfullscreenchange', onFullscreen);
 
-for (const key of ['back', 'home', 'window', 'full', 'kbd', 'sound', 'quit']) toolLabel('b-' + key, key);
+for (const key of ['back', 'window', 'full', 'kbd', 'sound', 'quit']) toolLabel('b-' + key, key);
 onFullscreen();
 $('handle').setAttribute('aria-label', T.tools);
 // The phone does the actions for whatever is on the picture (receiver/PROTOCOL.md ANDROID)
-function sendAndroid(which) { send(IN_ANDROID, new Uint8Array([which])); }
-$('b-back').addEventListener('click', () => sendAndroid(1));
-$('b-home').addEventListener('click', () => sendAndroid(2));
+$('b-back').addEventListener('click', () => send(IN_ANDROID, new Uint8Array([1])));
 $('b-window').addEventListener('click', () => {
   if (live && !viewOnly && appFullscreen && ws && ws.readyState === 1)
     ws.send(JSON.stringify({ action: 'returnWindow' }));

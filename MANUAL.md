@@ -62,7 +62,7 @@ To touch the desktop directly, update both apps and enable return input on the A
 3. On a tablet, the page's toolbar switches between touch and trackpad, with the same gestures as on the phone. On a computer, use its own mouse, keyboard and input method. Shortcuts the browser or system keeps for itself, such as Ctrl+W, Ctrl+T and Alt+Tab, do not reach the desktop.
 4. Turn the switch off when you are done. **There is no pairing code and no encryption.** While it is on, anyone who can reach the address sees the desktop, so use it only on your own network. It also ends with xdesx.
 
-Click the arrow at the top center of the page to open the toolbar. Click it again or click the picture to close it. When a remote app is fullscreen, **Restore window** replaces **Show desktop**. It restores only the app. The separate fullscreen button controls the browser.
+Click the arrow at the top center of the page to open the toolbar. Click it again or click the picture to close it. On a tablet or phone, tap **Keyboard** for the on-screen keyboard. On a computer, type directly with your keyboard. **Restore window** appears when a remote app is fullscreen and restores only that app. The separate fullscreen button controls the browser.
 
 On an iPad, Safari works best. For real full screen in Chrome, add the page to the Home Screen and open it from its icon.
 
