@@ -49,6 +49,13 @@ def exercise(root, menu, listener, how):
                 assert p.wait(timeout=2) != 0
                 assert all(op != 0 for op, _, _ in struct.iter_unpack("!III", reader.read()))
                 return
+            # connect() only queues the stream. The proxy accepts peers in order,
+            # so completing a cursor reset proves it read the frame handshake.
+            with socket.socket(socket.AF_UNIX) as cursor:
+                cursor.settimeout(3)
+                cursor.connect(path)
+                cursor.sendall(struct.pack("!II32x", 0, 32))
+                assert cursor.recv(1) == b""
             event = ClientMessage(type=33, display=display, window=window, message=protocols,
                                   format=32, values=(C.c_long * 5)(delete))
             x.XSendEvent(display, window, 0, 0, C.byref(event))
