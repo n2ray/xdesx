@@ -2,9 +2,11 @@
 
 The Ubuntu process loads the device's Vulkan HAL through the glibc ICD from [taowen/libhybris](https://github.com/taowen/libhybris/tree/arlinux). The guest Vulkan loader supplies the XCB/Xlib surface and swapchain extensions through the patched Window System Integration layer. Keep the Android-facing libvulkan out of the glibc loader search path.
 
-## Ubuntu driver selection in 0.3.6
+## Ubuntu driver selection
 
-Turnip is the default on supported Adreno devices. On Android 11 or later with KGSL and a readable Qualcomm HAL, open the Ubuntu graphics driver settings and choose **Test Qualcomm driver**. The probe, desktop, and managed SSH sessions pass the host Android API level to libhybris. The guest loads the packaged ICD and X11 layer, checks the proprietary driver identity, and reads back red and green frames before and after resizing a small window. A pass unlocks the Qualcomm option for the next Ubuntu session. The successful result and the selected driver survive xdesx updates on the same Android build, including results saved by earlier releases. After an Android build fingerprint change, test again to resume a saved Qualcomm choice. Failure leaves Turnip available and writes diagnostics to the app's Linux log directory in `vendor-probe.log`.
+Turnip is the default on supported Adreno devices. On Android 11 or later with KGSL and a readable Qualcomm HAL, open the Ubuntu graphics driver settings and choose **Test Qualcomm driver**. The probe, desktop, and managed SSH sessions pass the host Android API level to libhybris. The guest loads the packaged ICD and X11 layer, checks the proprietary driver identity, and reads back red and green frames before and after resizing a small window. A pass unlocks the Qualcomm option for the next Ubuntu session. A first-time failure leaves Turnip available and writes diagnostics to `vendor-probe.log` in the app’s Linux log directory.
+
+xdesx keeps a successful test and the user’s driver choice across app, runtime bundle and Android updates. Earlier versions saved a build fingerprint with an optional bundle hash. Both formats count as a previous success. A saved Qualcomm choice resumes on the next Ubuntu start when the GPU, Qualcomm HAL and runtime bundle are available. An explicit Turnip choice stays in effect. Clearing app data removes the saved result.
 
 Ubuntu Chrome supports VA-API hardware video decoding with the vendor renderer on compatible devices. The graphics test checks window presentation only. [Verified Xiaomi AV1 playback](../../release-notes/xdesx-0.2.0.md)
 

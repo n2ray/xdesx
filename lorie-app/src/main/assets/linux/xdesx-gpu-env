@@ -8,6 +8,8 @@ gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
 case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
 [ "${#gpu_id}" = 64 ] || return 1
 export XDESK_GPU_DIR="$gpu_base/$gpu_id"
+# Burrow passes the Android API level to vendor-enabled sessions and probes.
+case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 (
     flock -x 9 || exit 1
     if [ ! -f "$XDESK_GPU_DIR/.ready" ]; then
@@ -22,18 +24,6 @@ export XDESK_GPU_DIR="$gpu_base/$gpu_id"
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESK_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
-    # Bundles of earlier app versions: nothing starts from them any more.
-    for old in "$gpu_base"/*/; do
-        old=${old%/}
-        case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
-        [ "${#old}" = $((${#gpu_base} + 65)) ] && rm -rf "$old"
-    done
-) 9>"$gpu_base/.install.lock" || return 1
-# The vendor driver needs the host Android SDK, which Burrow passes to the probe, desktop and SSH processes of a
-# vendor-enabled session
-case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
-(
-    flock -x 9 || exit 1
     # A test uses a process-local layer directory and library path. Leave active sessions alone.
     [ "${XDESK_GPU_PROBE:-0}" != 1 ] || exit 0
     # The ICD finds its libhybris by a RUNPATH with $ORIGIN, which the Steam Runtime's library capture does not
@@ -43,7 +33,14 @@ case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
         printf '%s\n' "$XDESK_GPU_DIR/deps" >"$conf" && ldconfig || exit 1
     fi
     mkdir -p /etc/vulkan/implicit_layer.d || exit 1
-    ln -sfn "$XDESK_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
+    ln -sfn "$XDESK_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json || exit 1
+    # Retire old bundles only after both system paths point at this session's runtime.
+    for old in "$gpu_base"/*/; do
+        old=${old%/}
+        case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
+        [ "${#old}" = $((${#gpu_base} + 65)) ] || continue
+        rm -rf "$old"
+    done
 ) 9>"$gpu_base/.install.lock" || return 1
 export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
 export HYBRIS_LINKER_DIR="$XDESK_GPU_DIR/hybris/libhybris/linker"

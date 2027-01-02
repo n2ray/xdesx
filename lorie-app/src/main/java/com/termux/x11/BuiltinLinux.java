@@ -64,6 +64,7 @@ final class BuiltinLinux {
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
     private static final String VIDEO_HELPER = "libtermux_va.so";
     private static final String PREFS = "builtin_linux", PREF_GPU = "gpu";
+    private static final String PREF_VENDOR_PROBE = "vendor-probe";
     /** An install was started and is not finished: this process died, or the phone did. Resumed at the next start. */
     private static final String PREF_INSTALL_PENDING = "install_pending";
     /** SSH access (docs/design-ssh-access.md in n2ray/xdesk-linux): on or off, also from the network, the public keys. */
@@ -789,13 +790,9 @@ final class BuiltinLinux {
 
     boolean supportsVendorDriver() {
         if (!canProbeVendorDriver()) return false;
-        String fingerprint = android.os.Build.FINGERPRINT;
-        String saved = c.getSharedPreferences(PREFS, 0).getString("vendor-probe", "");
-        if (saved.isEmpty()) return false;
-        // Earlier releases recorded fingerprint/bundle-sha256. The probe still counts
-        // after an APK upgrade on the same Android build, even if the bundle changed.
-        if (!fingerprint.equals(saved) && !(saved.startsWith(fingerprint + "/")
-                && saved.substring(fingerprint.length() + 1).matches("[0-9a-f]{64}"))) return false;
+        // Only a successful test writes this key. Older versions stored the Android
+        // fingerprint, sometimes with a bundle hash. Both survive OS and APK updates.
+        if (c.getSharedPreferences(PREFS, 0).getString(PREF_VENDOR_PROBE, "").isEmpty()) return false;
         try {
             gpuBundleId();
             return true;
@@ -824,7 +821,7 @@ final class BuiltinLinux {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
-        if (!c.getSharedPreferences(PREFS, 0).edit().putString("vendor-probe", android.os.Build.FINGERPRINT).commit())
+        if (!c.getSharedPreferences(PREFS, 0).edit().putString(PREF_VENDOR_PROBE, "passed").commit())
             throw new IOException("Could not save Vulkan test result");
     }
 
