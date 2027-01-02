@@ -1,6 +1,6 @@
 #!/bin/bash
 # Hang and kill the real xdesx-wm under the real panel, again and again: the panel starts it anew, every window keeps
-# its state, the programs live on, and the restarts end. Then the same to the panel: its keeper starts it anew, and the
+# its state, the programs live on, and retries back off. Then the same to the panel: its keeper starts it anew, and the
 # new one brings the manager back. Needs xvfb-run, dbus-run-session, xprop and python3-gi.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -108,9 +108,23 @@ python3 ask.py "$(window client-t)" _XDESX_TILE_WINDOW 0
 until_true placed client-t "$free"
 python3 ask.py "$(window client-m)" _NET_WM_STATE 0 _NET_WM_STATE_MAXIMIZED_VERT _NET_WM_STATE_MAXIMIZED_HORZ
 until_true sized client-m "320 240"
+# The plain replacement also exits. Keep the desktop alive through a longer
+# outage and recover it without restarting the panel or launching apps again.
+old=$(panel_pid)
 kill -9 $wm
 sleep 2
-! wm_pid || { echo "restarts without end"; exit 1; }
+! wm_pid || { echo "restarting too quickly"; exit 1; }
+grep -q "killed by signal 9" panel.log || exit 1
+grep -q "mode=render" panel.log || exit 1
+grep -q "retry in 15000 ms" panel.log || exit 1
+sleep 12
+until_true managed_by xdesx-wm
+[ "$old" = "$(panel_pid)" ] || exit 1
+until_true shows client-a Normal
+until_true shows client-b Iconic
+wm=$(wm_pid)
+kill -9 "$wm"
+sleep .5
 kill -0 $panel && kill -0 $client || { echo "a program ended"; exit 1; }
 # A new panel finds no manager and starts one.
 old=$(panel_pid)
@@ -118,6 +132,18 @@ kill -9 $old
 until_true replaced $old
 until_true managed_by xdesx-wm
 until_true shows client-a Normal
+# Two seconds of failed exec used to spend the entire retry budget.
+old=$(panel_pid)
+mv bin/xdesx-wm bin/paused
+kill -9 "$(wm_pid)"
+sleep 2
+mv bin/paused bin/xdesx-wm
+until_true managed_by xdesx-wm
+grep -q "spawn failed:" panel.log || exit 1
+[ "$old" = "$(panel_pid)" ] || exit 1
+until_true shows client-b Iconic
+python3 ask.py "$(window client-t)" _XDESX_TILE_WINDOW 1
+until_true placed client-t "$tiled"
 # Both hang at once, both come back.
 old=$(panel_pid)
 python3 grab.py 20 $old
@@ -132,6 +158,7 @@ old=$(panel_pid)
 kill $panel
 for _ in $(seq 30); do kill -0 $old 2>/dev/null || break; sleep .1; done
 ! kill -0 $old 2>/dev/null || { echo "a panel outlived its keeper"; exit 1; }
+grep -E "xdesx-wm: (restart mode|no owner|killed by|owner|lost owner|exit status)" panel.log
 kill $client
 pkill -P $$ || :
 echo ok restart

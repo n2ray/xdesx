@@ -647,10 +647,15 @@ public class LorieView extends SurfaceView implements InputStub {
         }
     }
 
-    void getDimensionsFromSettings(int width, int height) {
+    // Zero when the desktop must preserve a fullscreen window's aspect ratio.
+    static java.util.function.IntSupplier phoneDesktopRender = () -> 0;
+
+    /** Set the X mode and report whether it was sized for this phone surface before CVT alignment. */
+    private boolean getDimensionsFromSettings(int width, int height, boolean phone) {
         Prefs prefs = activity.prefs;
         int w = width;
         int h = height;
+        boolean fill = false;
         switch(prefs.displayResolutionMode.get()) {
             case "scaled": {
                 int scale = prefs.displayScale.get();
@@ -671,6 +676,11 @@ public class LorieView extends SurfaceView implements InputStub {
                     h = Integer.parseInt(resolution[1]);
                     if (w <= 0 || h <= 0)
                         throw new NumberFormatException();
+                    if (phone) {
+                        int render = phoneDesktopRender.getAsInt();
+                        fill = render > 0 && w == Math.round(width * render / 100f)
+                                && h == Math.round(height * render / 100f);
+                    }
                 } catch (NumberFormatException | PatternSyntaxException ignored) {
                     w = 1280;
                     h = 1024;
@@ -679,10 +689,12 @@ public class LorieView extends SurfaceView implements InputStub {
             }
         }
 
-        if (prefs.adjustResolution.get() && ((width < height && w > h) || (width > height && w < h)))
+        if (prefs.adjustResolution.get() && ((width < height && w > h) || (width > height && w < h))) {
             setCvtDimensions(h, w);
-        else
-            setCvtDimensions(w, h);
+            return false;
+        }
+        setCvtDimensions(w, h);
+        return fill;
     }
 
     // The X screen ends up slightly smaller than requested, libxcvt rounds the mode width down.
@@ -886,14 +898,13 @@ public class LorieView extends SurfaceView implements InputStub {
         }
 
         int previousWidth = p.x, previousHeight = p.y;
-        if (!dimensionsFrozen)
-            getDimensionsFromSettings(availableW, availableH);
+        boolean fillPhone = !dimensionsFrozen && getDimensionsFromSettings(availableW, availableH, phone);
 
         int drawW = availableW;
         int drawH = availableH;
 
         // A floating window is given the aspect ratio of the picture, stretching it there is pointless.
-        if (dimensionsFrozen || !prefs.displayStretch.get()) {
+        if (!fillPhone && (dimensionsFrozen || !prefs.displayStretch.get())) {
             if (drawW > drawH * p.x / p.y)
                 drawW = drawH * p.x / p.y;
             else

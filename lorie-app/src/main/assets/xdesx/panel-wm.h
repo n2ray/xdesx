@@ -3,16 +3,18 @@
  * new one adopts every window, minimized ones included. One that hangs ends
  * itself (hang() in wm/main.c) and comes back the same way. */
 static Window wm_check;
-static GtkWidget *wm_notice;
-static int wm_failures;
-static gint64 wm_failed_at;
-static gboolean wm_plain;
+static Atom wm_atom;
+static GtkWidget *wm_notice,*wm_button;
+static guint wm_failures,wm_timer;
+static gint64 wm_ready_at;
+static gboolean wm_child;
+static enum { WM_LAYERS, WM_RENDER, WM_PLAIN } wm_mode;
 static unsigned long live_state;
 
 static Window wm_current(void) {
     GdkDisplay *display=gdk_display_get_default();
     Display *d=GDK_DISPLAY_XDISPLAY(display);
-    Atom name=XInternAtom(d,"_NET_SUPPORTING_WM_CHECK",False);
+
     Window found=DefaultRootWindow(d),last=None;
     gdk_x11_display_error_trap_push(display);
     /* The root's property outlives its owner. A live one points to itself. */
@@ -20,7 +22,7 @@ static Window wm_current(void) {
         Atom type=None;int format=0;unsigned long n=0,left;unsigned char *data=NULL;
         last=found;
         found=None;
-        if(XGetWindowProperty(d,last,name,0,1,False,XA_WINDOW,&type,&format,&n,&left,&data)==Success &&
+        if(XGetWindowProperty(d,last,wm_atom,0,1,False,XA_WINDOW,&type,&format,&n,&left,&data)==Success &&
                 type==XA_WINDOW && format==32 && n==1)found=*(Window *)data;
         if(data)XFree(data);
     }
@@ -28,55 +30,101 @@ static Window wm_current(void) {
     return found==last?found:None;
 }
 
-static void wm_notify(const char *title,const char *text) {
-    if(wm_notice)gtk_widget_destroy(wm_notice);
-    wm_notice=gtk_message_dialog_new(NULL,0,GTK_MESSAGE_WARNING,GTK_BUTTONS_CLOSE,"%s",title);
-    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(wm_notice),"%s",text);
-    g_signal_connect(wm_notice,"response",G_CALLBACK(gtk_widget_destroy),NULL);
-    g_signal_connect(wm_notice,"destroy",G_CALLBACK(gtk_widget_destroyed),&wm_notice);
-    gtk_widget_show(wm_notice);
-}
-
-static void wm_degraded(void) {
-    wm_plain=TRUE;
-    wm_notify(T("桌面已改用简化显示"),T("窗口管理器多次意外退出。打开的窗口仍然保留，部分菜单可能显示黑边。请先保存工作，再重新打开桌面。"));
-}
-
 static gboolean wm_restart(gpointer unused);
+static void wm_retry(GtkButton *button,gpointer unused) {
+    (void)button;(void)unused;
+    if(!wm_timer || wm_child || wm_check)return;
+    g_clear_handle_id(&wm_timer,g_source_remove);
+    wm_restart(NULL);
+}
+
+static void wm_response(GtkDialog *dialog,int response,gpointer unused) {
+    (void)unused;
+    if(response==GTK_RESPONSE_ACCEPT)wm_retry(NULL,NULL);
+    else gtk_widget_destroy(GTK_WIDGET(dialog));
+}
+
+static void wm_controls(void) {
+    if(wm_button)gtk_widget_set_visible(wm_button,wm_timer!=0);
+    if(wm_notice)gtk_dialog_set_response_sensitive(GTK_DIALOG(wm_notice),GTK_RESPONSE_ACCEPT,wm_timer!=0);
+}
+
+/* DestroyNotify and child exit can arrive in either order. Only one timer or
+ * replacement may own recovery. A quiet minute counts only with a real WM. */
+static void wm_schedule(void) {
+    if(wm_check || wm_child || wm_timer)return;
+    static const guint delays[]={300,1000,2500,15000,60000};
+    if(wm_failures<G_N_ELEMENTS(delays))wm_failures++;
+    guint delay=delays[wm_failures-1];
+    g_printerr("xdesx-wm: no owner, retry in %u ms\n",delay);
+    wm_timer=g_timeout_add(delay,wm_restart,NULL);
+    if(wm_failures==4 && !wm_notice) {
+        wm_notice=gtk_message_dialog_new(NULL,0,GTK_MESSAGE_WARNING,GTK_BUTTONS_CLOSE,"%s",T("窗口管理器已停止"));
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(wm_notice),"%s",
+            T("应用仍在运行。桌面会自动重试，你也可以立即恢复窗口控制。"));
+        gtk_dialog_add_button(GTK_DIALOG(wm_notice),T("恢复窗口管理器"),GTK_RESPONSE_ACCEPT);
+        g_signal_connect(wm_notice,"response",G_CALLBACK(wm_response),NULL);
+        g_signal_connect(wm_notice,"destroy",G_CALLBACK(gtk_widget_destroyed),&wm_notice);
+        gtk_window_set_position(GTK_WINDOW(wm_notice),GTK_WIN_POS_CENTER);
+        gtk_widget_show(wm_notice);
+    }
+    wm_controls();
+}
+
+/* Check the owner again before every launch, including a manual retry. A
+ * replacement started outside the panel needs the same loss watch. */
+static gboolean wm_watch(void) {
+    Window owner=wm_current();
+    if(!owner)return FALSE;
+    GdkDisplay *display=gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    XSelectInput(GDK_DISPLAY_XDISPLAY(display),owner,StructureNotifyMask);
+    if(gdk_x11_display_error_trap_pop(display))return FALSE;
+    wm_check=owner;
+    wm_ready_at=g_get_monotonic_time();
+    g_clear_handle_id(&wm_timer,g_source_remove);
+    if(wm_notice)gtk_widget_destroy(wm_notice);
+    wm_controls();
+    g_printerr("xdesx-wm: owner 0x%lx ready, retry level %u\n",owner,wm_failures);
+    return TRUE;
+}
+
 static void wm_exited(GObject *source,GAsyncResult *result,gpointer unused) {
     (void)unused;
-    g_subprocess_wait_finish(G_SUBPROCESS(source),result,NULL);
-    g_timeout_add(300,wm_restart,NULL);
+    GSubprocess *child=G_SUBPROCESS(source);
+    g_autoptr(GError) error=NULL;
+    if(!g_subprocess_wait_finish(child,result,&error))
+        g_printerr("xdesx-wm: wait failed: %s\n",error->message);
+    else if(g_subprocess_get_if_signaled(child))
+        g_printerr("xdesx-wm: killed by signal %d\n",g_subprocess_get_term_sig(child));
+    else g_printerr("xdesx-wm: exit status %d\n",g_subprocess_get_exit_status(child));
+    wm_child=FALSE;
+    wm_schedule();
 }
 
-/* Twice as it was, then without the compositor, then no more: something that
- * crashes it every time must not keep the desktop flashing. A quiet minute
- * starts the count again. */
 static gboolean wm_restart(gpointer unused) {
     (void)unused;
-    if(wm_current())return G_SOURCE_REMOVE;
-    gint64 now=g_get_monotonic_time();
-    if(now-wm_failed_at>60*G_USEC_PER_SEC)wm_failures=0;
-    wm_failed_at=now;
-    wm_failures++;
+    wm_timer=0;
+    if(wm_child || wm_check || wm_watch())return G_SOURCE_REMOVE;
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     XDeleteProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XDESX_LIVE_STATE",False));
     XFlush(d);
-    if(wm_failures>3) {
-        g_printerr("xdesx-wm ended %d times, not started again\n",wm_failures);
-        wm_plain=TRUE;
-        wm_notify(T("窗口管理器已停止"),T("应用仍在运行，但窗口无法移动或切换。请先保存工作，再重新打开桌面。"));
-        return G_SOURCE_REMOVE;
-    }
-    if(wm_failures==3 && !wm_plain) {
-        g_setenv("XDESX_WM_MODE","wm",TRUE);
-        wm_degraded();
-    }
-    const char *layers=g_strcmp0(g_getenv("XDESX_WM_MODE"),"layers")?NULL:"--layers";
-    g_autoptr(GSubprocess) child=g_subprocess_new(G_SUBPROCESS_FLAGS_NONE,NULL,"./bin/xdesx-wm",layers,NULL);
-    g_printerr("xdesx-wm ended, restart %d %s%s\n",wm_failures,layers?"with layers":"without layers",child?"":" failed");
+
+    /* Keep decorations and compositing with XRender before dropping the
+     * compositor. Never promote a degraded session during a crash loop. */
+    if(wm_failures>=3)wm_mode=WM_PLAIN;
+    else if(wm_failures==2 && wm_mode==WM_LAYERS)wm_mode=WM_RENDER;
+    g_autoptr(GSubprocessLauncher) launch=g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    if(wm_mode==WM_RENDER)g_subprocess_launcher_setenv(launch,"XDESX_WM_TRIAL","render",TRUE);
+    g_autoptr(GError) error=NULL;
+    g_autoptr(GSubprocess) child=g_subprocess_launcher_spawn(launch,&error,"./bin/xdesx-wm",
+        wm_mode==WM_PLAIN?NULL:"--layers",NULL);
+    g_printerr("xdesx-wm: restart mode=%s %s%s\n",wm_mode==WM_PLAIN?"plain":wm_mode==WM_RENDER?"render":"layers",
+        child?"pid=":"spawn failed: ",child?g_subprocess_get_identifier(child):error->message);
+    wm_child=child!=NULL;
     if(child)g_subprocess_wait_async(child,NULL,wm_exited,NULL);
-    else g_timeout_add(300,wm_restart,NULL);
+    else wm_schedule();
+    wm_controls();
     return G_SOURCE_REMOVE;
 }
 
@@ -84,25 +132,27 @@ static GdkFilterReturn wm_event(GdkXEvent *raw,GdkEvent *unused,gpointer data) {
     (void)unused;(void)data;
     XEvent *e=raw;
     if(wm_check && e->type==DestroyNotify && e->xdestroywindow.window==wm_check) {
+        gint64 uptime=g_get_monotonic_time()-wm_ready_at;
+        g_printerr("xdesx-wm: lost owner 0x%lx after %" G_GINT64_FORMAT " ms\n",wm_check,uptime/1000);
+        if(uptime>=60*G_USEC_PER_SEC)wm_failures=0;
         wm_check=None;
-        /* Leave a moment for the X server to release what it held. */
-        g_timeout_add(300,wm_restart,NULL);
-    }
+        wm_schedule();
+    } else if(!wm_check && e->type==PropertyNotify && e->xproperty.atom==wm_atom &&
+            e->xproperty.window==DefaultRootWindow(e->xproperty.display))wm_watch();
     return GDK_FILTER_CONTINUE;
 }
 
 static void wm_guard(void) {
-    if(g_getenv("XDESX_WM_START_FAILED"))wm_degraded();
-    GdkDisplay *display=gdk_display_get_default();
-    wm_check=wm_current();
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    wm_mode=g_strcmp0(g_getenv("XDESX_WM_MODE"),"layers")?WM_PLAIN:
+        !g_strcmp0(g_getenv("XDESX_WM_TRIAL"),"render")?WM_RENDER:WM_LAYERS;
+    wm_atom=XInternAtom(d,"_NET_SUPPORTING_WM_CHECK",False);
+    XWindowAttributes attr;
+    if(XGetWindowAttributes(d,DefaultRootWindow(d),&attr))
+        XSelectInput(d,DefaultRootWindow(d),attr.your_event_mask|PropertyChangeMask);
     gdk_window_add_filter(NULL,wm_event,NULL);
-    gdk_x11_display_error_trap_push(display);
-    if(wm_check)XSelectInput(GDK_DISPLAY_XDISPLAY(display),wm_check,StructureNotifyMask);
-    /* It can also have ended since session.sh saw it ready. */
-    if(gdk_x11_display_error_trap_pop(display) || !wm_check) {
-        wm_check=None;
-        g_timeout_add(300,wm_restart,NULL);
-    }
+    if(!wm_watch())wm_schedule();
+    else if(g_getenv("XDESX_WM_START_FAILED"))g_printerr("xdesx-wm: initial compositor unavailable\n");
 }
 
 /* A probe can outlive the settings window. The panel owns its status, and
@@ -123,7 +173,7 @@ static void wm_probe_refresh(void) {
     }
     gboolean busy=live_state!=0;
     gtk_widget_set_sensitive(wm_probe_button,!busy && wm_probe_state!=PROBE_RUNNING);
-    if(live_button)gtk_widget_set_sensitive(live_button,!wm_plain && wm_probe_state!=PROBE_RUNNING);
+    if(live_button)gtk_widget_set_sensitive(live_button,wm_mode!=WM_PLAIN && wm_probe_state!=PROBE_RUNNING);
     if(busy)message=T("切换到 XRender 后可运行测试图形。");
     gtk_label_set_text(GTK_LABEL(wm_probe_hint),message);
 }
@@ -166,7 +216,8 @@ static void live_refresh(void) {
     gboolean gpu=!g_strcmp0(g_getenv("XDESX_WM_GPU"),"1");
     gtk_button_set_label(GTK_BUTTON(live_button),busy?T("切换到 XRender"):
         gpu?T("启用统一 GPU 合成"):T("启用 Android 独立窗口"));
-    const char *status=live_state==2 && gpu?T("统一 GPU 合成已启用。"):
+    const char *status=wm_mode==WM_PLAIN?T("桌面已改用简化显示"):
+        live_state==2 && gpu?T("统一 GPU 合成已启用。"):
         live_state==2?T("已启用 Android 独立窗口。移动静止窗口时复用画面。"):
         live_state==1?T("正在连接 Android 图层…"):
         live_state==3?T("暂用 XRender。显示或窗口资源恢复后会自动重试，也可手动重试。"):

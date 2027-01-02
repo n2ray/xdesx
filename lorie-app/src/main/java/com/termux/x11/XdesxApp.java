@@ -74,6 +74,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         // The X output's name is the kind of display the desktop is on (LorieView.outputName) and the server publishes
         // it for the desktop's checks: only the app can tell a monitor from the phone's own screen
         LorieView.realDisplay = TargetDisplay::isReal;
+        LorieView.phoneDesktopRender = () -> desktopController == null ? 0 : desktopController.phoneDesktopRender();
         getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(outputConnections, null);
         // The shell's hooks (install/start/status/kill-x over adb): guarded by a permission only shell and system hold,
         // so they exist in release builds too — the acceptance scripts in linux/check have no other way in

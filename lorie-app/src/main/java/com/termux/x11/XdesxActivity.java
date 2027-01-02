@@ -2616,6 +2616,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     }
 
     int uiRender() { return panel==null ? 100 : panel.render; }
+    // xHold includes fullscreen X games in the background. Android fullscreen releases the phone surface.
+    int phoneDesktopRender() {
+        return phoneDesktopActive() && !carActive && fullWindow==null && !xHold && panel!=null ? panel.render : 0;
+    }
     /** True if displayId is an X window's own display and that window is not fullscreen: what is drawn there is in X
      *  pixels. A Mac taken fullscreen is moved to another display, so asking "is it the fullscreen one" missed it. */
     boolean xWindowDisplay(int displayId) {
@@ -2800,6 +2804,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             leavingFullscreen=false;
             // No fullscreen window left (left, closed, minimized): the X screen takes this screen's own size
             if (!xHold && external>=0) applyDisplay();
+            else if (phoneDesktopActive() && !carActive) {
+                // Entering fullscreen keeps the X mode but restores aspect fitting immediately.
+                LorieView view=DesktopInput.view();
+                if (view!=null) view.requestLayout();
+            }
             return;
         }
         if(action.startsWith("caret ")) {

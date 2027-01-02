@@ -11,6 +11,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 #include "model.h"
 #include "layers.h"
 
@@ -120,7 +123,7 @@ static void publish_state(Client *c) {
 
 static void publish_clients(void) {
     Window *list = calloc(desk.count+1,sizeof(Window));
-    if (!list) exit(1);
+    if (!list) { perror("xdesx-wm: allocating client list"); exit(1); }
     int i=0;
     EACH(c) list[i++] = c->key.xid;
     put(root,A(_NET_CLIENT_LIST),XA_WINDOW,list,i);
@@ -552,7 +555,7 @@ static void manage(Window w, bool existing) {
     if (count && types[0]==A(_NET_WM_WINDOW_TYPE_DESKTOP)) role = BACKGROUND;
     if (types) XFree(types);
     c = attach(&desk,w,(Rect){attr.x,attr.y,attr.width,attr.height},role);
-    if (!c) exit(1);
+    if (!c) { perror("xdesx-wm: attaching client"); exit(1); }
     XSelectInput(display,w,PropertyChangeMask);
     read_parent(c);
     read_shadow(c);
@@ -955,7 +958,6 @@ static bool start(void) {
     focus(top,CurrentTime);
     publish_clients();
     publish_stack();
-    put(root,A(_NET_SUPPORTING_WM_CHECK),XA_WINDOW,&check,1);
     XSync(display,False);
     return true;
 }
@@ -1012,6 +1014,12 @@ int main(int argc, char **argv) {
         ready_fd = (int)fd;
     } else if (argc != 1) return 2;
 
+#ifdef __ANDROID__
+    char sdk[PROP_VALUE_MAX]={0},soc[PROP_VALUE_MAX]={0};
+    __system_property_get("ro.build.version.sdk",sdk);
+    __system_property_get("ro.soc.model",soc);
+    fprintf(stderr,"xdesx-wm: starting pid=%ld sdk=%s soc=%s\n",(long)getpid(),sdk,soc);
+#endif
     sigaction(SIGALRM,&(struct sigaction){.sa_handler=hang,.sa_flags=SA_RESTART},NULL);
     alarm(HANG_SECONDS);
     display = XOpenDisplay(NULL);
@@ -1021,6 +1029,7 @@ int main(int argc, char **argv) {
     }
     smooth_frames=preview;
     if (!start()) {
+        fputs("xdesx-wm: failed to take over desktop\n",stderr);
         XCloseDisplay(display);
         return 1;
     }
@@ -1030,6 +1039,12 @@ int main(int argc, char **argv) {
         XCloseDisplay(display);
         return 1;
     }
+    /* Publish ownership only after the compositor, if requested, also started.
+     * The panel uses this property to retire its recovery UI. */
+    put(root,A(_NET_SUPPORTING_WM_CHECK),XA_WINDOW,&check,1);
+    XSync(display,False);
+    fprintf(stderr,"xdesx-wm: ready pid=%ld clients=%zu screen=%dx%d compositor=%d\n",
+            (long)getpid(),desk.count,desk.screen.w,desk.screen.h,preview);
     if (ready_fd >= 0) {
         ssize_t n;
         do n = write(ready_fd,"ready\n",6); while (n < 0 && errno == EINTR);

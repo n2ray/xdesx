@@ -221,37 +221,43 @@ static Display *fake_wm(void) {
 
 /* Every replacement ends at once here: the worst case. */
 static void check_restart(void) {
-    for(int round=0;round<2;round++) {
-        /* The second round follows a quiet minute, so it counts from the start. */
-        wm_failed_at-=61*G_USEC_PER_SEC;
-        wm_plain=FALSE;
-        g_setenv("XDESX_WM_MODE","layers",TRUE);
-        Display *wm=fake_wm();
-        wm_guard();
-        iterate(400);
-        g_assert_false(g_file_test("restarts",G_FILE_TEST_EXISTS));
-        XCloseDisplay(wm); /* what the X server does for a killed client */
-        for(int i=0;i<500 && !(wm_failures==4 && g_file_test("restarts",G_FILE_TEST_EXISTS));i++)iterate(10);
-        iterate(500); /* and no more after the last */
-        g_autofree char *restarts=NULL;
-        g_assert_true(g_file_get_contents("restarts",&restarts,NULL,NULL));
-        g_assert_cmpstr(restarts,==,"LLP");
-        g_assert_cmpint(unlink("restarts"),==,0);
-        g_assert_cmpint(wm_failures,==,4);
-        g_assert_true(wm_plain);
-        g_assert_cmpstr(g_getenv("XDESX_WM_MODE"),==,"wm");
-        g_assert_nonnull(wm_notice);
-        gtk_dialog_response(GTK_DIALOG(wm_notice),GTK_RESPONSE_CLOSE);
-        g_assert_null(wm_notice);
-        gdk_window_remove_filter(NULL,wm_event,NULL);
-    }
-    /* A replacement that already owns the screen is left alone. */
+    g_setenv("XDESX_WM_MODE","layers",TRUE);
     Display *wm=fake_wm();
-    wm_failures=0;
-    wm_restart(NULL);
-    g_assert_cmpint(wm_failures,==,0);
+    wm_guard();
+    iterate(400);
+    g_assert_false(g_file_test("restarts",G_FILE_TEST_EXISTS));
     XCloseDisplay(wm);
-    puts("PASS window manager loss: restarts, plain fallback, limit, quiet minute and notice");
+    for(int i=0;i<650 && wm_failures!=4;i++)iterate(10);
+    g_assert_cmpuint(wm_failures,==,4);
+    g_assert_cmpint(wm_mode,==,WM_PLAIN);
+    g_assert_nonnull(wm_notice);
+    g_assert_cmpuint(wm_timer,!=,0);
+    gtk_dialog_response(GTK_DIALOG(wm_notice),GTK_RESPONSE_ACCEPT);
+    wm_retry(NULL,NULL); /* duplicate click while the replacement is starting */
+    for(int i=0;i<150 && wm_child;i++)iterate(10);
+    g_autofree char *restarts=NULL;
+    g_assert_true(g_file_get_contents("restarts",&restarts,NULL,NULL));
+    g_assert_cmpstr(restarts,==,"LRPP");
+    g_assert_cmpuint(wm_timer,!=,0);
+    /* A new owner cancels the cooldown. Losing it after a quiet minute
+     * budgets quick retries again, even if the old dialog was dismissed. */
+    wm=fake_wm();
+    iterate(100);
+    g_assert_null(wm_notice);
+    g_assert_cmpuint(wm_timer,==,0);
+    g_assert_cmpuint(wm_check,!=,None);
+    wm_ready_at-=61*G_USEC_PER_SEC;
+    XCloseDisplay(wm);
+    iterate(100);
+    g_assert_cmpuint(wm_failures,==,1);
+    wm=fake_wm();
+    iterate(400);
+    g_assert_cmpuint(wm_timer,==,0);
+    g_assert_false(wm_child);
+    gdk_window_remove_filter(NULL,wm_event,NULL);
+    XCloseDisplay(wm);
+    wm_check=None;
+    puts("PASS window manager recovery, XRender, plain mode, manual retry, owner watch and cooldown");
 }
 
 static void mark_close(Display *d,Window w,unsigned long stamp) {
@@ -712,7 +718,9 @@ int main(int argc,char **argv) {
     }
     if(g_str_has_suffix(argv[0],"/xdesx-wm")){
         int fd=open("restarts",O_WRONLY|O_CREAT|O_APPEND,0600);
-        return write(fd,argc==2 && !strcmp(argv[1],"--layers")?"L":argc==1?"P":"?",1)==1?1:2;
+        const char *mode=argc==1?"P":strcmp(argv[1],"--layers")?"?":
+            !g_strcmp0(g_getenv("XDESX_WM_TRIAL"),"render")?"R":"L";
+        return write(fd,mode,1)==1?1:2;
     }
     int listener=listen_menu();
     gtk_init(&argc,&argv);

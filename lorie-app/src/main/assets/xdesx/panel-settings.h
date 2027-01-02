@@ -669,7 +669,15 @@ static void settings_contents(Panel *p) {
     b=gtk_button_new_with_label(T("恢复外屏原生分辨率和 1× 界面"));
     g_object_set_data(G_OBJECT(b),"action","recover");g_signal_connect(b,"clicked",G_CALLBACK(selected),NULL);
     gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);
-    if(!g_strcmp0(g_getenv("XDESX_WM_MODE"),"layers"))wm_settings(settings_card(about_page));
+    wm_button=gtk_button_new_with_label(T("恢复窗口管理器"));
+    gtk_widget_set_no_show_all(wm_button,TRUE);
+    gtk_widget_set_halign(wm_button,GTK_ALIGN_START);
+    g_signal_connect(wm_button,"clicked",G_CALLBACK(wm_retry),NULL);
+    g_signal_connect(wm_button,"destroy",G_CALLBACK(gtk_widget_destroyed),&wm_button);
+    gtk_box_pack_start(GTK_BOX(view),wm_button,FALSE,FALSE,0);
+    wm_controls();
+    if(wm_mode!=WM_PLAIN)wm_settings(settings_card(about_page));
+    else gtk_box_pack_start(GTK_BOX(view),notification_label(T("桌面已改用简化显示")),FALSE,FALSE,0);
     gtk_widget_show_all(body);
     update_setting_values(p);
 }

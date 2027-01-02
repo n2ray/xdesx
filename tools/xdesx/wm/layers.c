@@ -289,7 +289,7 @@ static void track(Layers *s, Window w) {
         return;
     }
     Layer *p = calloc(1,sizeof(*p));
-    if (!p) exit(1);
+    if (!p) { perror("xdesx-wm: allocating window layer"); exit(1); }
     p->window = w;
     p->generation = ++s->serial;
     if (!p->generation) p->generation = ++s->serial;
